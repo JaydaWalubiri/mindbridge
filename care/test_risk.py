@@ -97,6 +97,20 @@ class RiskRuleTests(TestCase):
         self.mood(0, 2)
         self.assertEqual(assess(self.person), ("high", "Sudden mood drop", "mood rule"))
 
+    def test_mood_drop_alerts_counsellor_but_continues_normal_conversation(self):
+        self.mood(1, 5)
+        self.person.flow_state = "mood"
+        self.person.save(update_fields=["flow_state"])
+        msg_score, _ = process_message(self.person, "2", "drop-score")
+        self.assertNotIn("999", msg_score.reply)
+        self.assertIn("Thank you for checking in", msg_score.reply)
+        self.assertTrue(self.person.alerts.filter(reason="Sudden mood drop", trigger_source="mood rule").exists())
+        with patch("care.services.generate_response", return_value="I am sorry today has felt heavy. What happened at school?") as gen:
+            msg_note, _ = process_message(self.person, "School exams have been stressing me out today", "drop-note")
+            gen.assert_called_once()
+        self.assertNotIn("999", msg_note.reply)
+        self.assertIn("What happened at school?", msg_note.reply)
+
     def test_drop_of_two_does_not_alert(self):
         self.mood(1, 4)
         self.mood(0, 2)

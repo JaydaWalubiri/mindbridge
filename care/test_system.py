@@ -97,6 +97,39 @@ class WholeJourneyTests(TestCase):
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()["received"],0)
 
+    def test_counsellor_name_visibility_direct_chat_and_reminder(self):
+        person=self.onboard()
+        self.post("Who is my counsellor")
+        who_reply=InboundMessage.objects.order_by("-pk").first().reply
+        self.assertIn("fictional-counsellor",who_reply)
+        self.post("Counsellor")
+        slots_reply=InboundMessage.objects.order_by("-pk").first().reply
+        self.assertIn("fictional-counsellor",slots_reply)
+        self.post("1")
+        confirm_reply=InboundMessage.objects.order_by("-pk").first().reply
+        self.assertIn("fictional-counsellor",confirm_reply)
+        session=person.sessions.first()
+        self.client.force_login(self.user)
+        self.client.post(f"/sessions/{session.pk}/remind/")
+        remind_msg=InboundMessage.objects.order_by("-pk").first()
+        self.assertIn("Reminder:",remind_msg.reply)
+        self.assertIn("fictional-counsellor",remind_msg.reply)
+        self.client.post(f"/participants/{person.pk}/message/",{"action":"send","message":"Hi Jayden, I am ready for our session."})
+        person.refresh_from_db()
+        self.assertEqual(person.flow_state,"counsellor_chat")
+        with patch("care.services.generate_response") as generator:
+            self.post("Thanks Counsellor, I am ready to talk.")
+            generator.assert_not_called()
+        waiting=InboundMessage.objects.order_by("-pk").first()
+        self.assertEqual(waiting.reply_source,"awaiting_counsellor")
+        self.assertEqual(waiting.reply,"")
+        self.client.post(f"/participants/{person.pk}/message/",{"action":"send","message":"How has your week been?"})
+        waiting.refresh_from_db()
+        self.assertIn("How has your week been?",waiting.reply)
+        self.client.post(f"/participants/{person.pk}/message/",{"action":"end_chat"})
+        person.refresh_from_db()
+        self.assertEqual(person.flow_state,"menu")
+
 
 class OperationsTests(TestCase):
     def test_worker_jobs_record_success_and_redacted_failure(self):

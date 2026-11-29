@@ -13,14 +13,14 @@ from .models import InboundMessage, Keyword, MoodEntry, OutboundMessage, Partici
 from .model_ports import classify_note, generate_response
 from .response_policy import normalise, route, scripted_reply, select_language
 
-CONSENT = ("Welcome to MindBridge. We can save your check-ins so a counsellor can review them. "
-           "Is that okay? Reply 'I agree' to continue, or 'not now'.")
-WELCOME = ("Sema. How are you feeling? Reply na number — 1 ni very low, 5 ni poa kabisa. "
-           "You can also ask for a counsellor at any time.")
-AFTER_MOOD = ("Thank you for checking in. If you'd like to share more, just write a message. "
-              "You can also ask for a counsellor or check in again whenever you want.")
-SUPPORT = ("Thanks for reaching out. A counsellor will review your message. "
-           "If you are in immediate danger, contact a trusted adult or call Kenya emergency services on 999 or 112 now.")
+CONSENT = ("Welcome to MindBridge! Karibu — I'm here to listen, check in on how you're doing, and connect you with a caring counsellor whenever you need one. "
+           "To help us support you, is it okay if we save your check-ins for your counsellor? Reply 'I agree' to get started, or 'Not now'.")
+WELCOME = ("Sema! How are you feeling today? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa. "
+           "I'm always here if you want to talk or connect with a counsellor.")
+AFTER_MOOD = ("Thank you for checking in. Would you like to share more about how things have been going? "
+              "Just write to me — I am here to listen and assist where I can.")
+SUPPORT = ("Thanks for reaching out — I've shared this with your counsellor so they can check in on you too. "
+           "If you are in immediate danger right now, please reach out to a trusted adult or call Kenya emergency services on 999 or 112.")
 
 
 def valid_turn_signature(body, signature):
@@ -117,7 +117,7 @@ def text_payload(wa_id, body, buttons=()):
 
 
 def queue_reply(incoming, buttons=()):
-    if incoming.participant.is_simulated:
+    if incoming.participant.is_simulated or not (incoming.reply or "").strip():
         return None
     return OutboundMessage.objects.get_or_create(
         dedupe_key=f"reply:{incoming.external_id}", defaults={"participant": incoming.participant,
@@ -143,15 +143,20 @@ def queue_session_confirmation(session):
     if person.is_simulated or not person.consented or not person.wa_id:
         return None
     when = timezone.localtime(session.starts_at).strftime("%d %b %Y at %H:%M")
+    c_name = (session.counsellor.get_full_name() or session.counsellor.username).strip() if session.counsellor_id else ""
+    who = f" with Counsellor {c_name}" if c_name else ""
+    msg = (f"Your MindBridge session{who} is scheduled for {when} EAT. "
+           "Reply here if you need to change it.")
     key = f"session:{session.pk}"
     if person.last_inbound_at and person.last_inbound_at >= timezone.now() - timedelta(hours=23):
-        payload = text_payload(person.wa_id, f"Your MindBridge session is scheduled for {when}. "
-                               "Reply here if you need to change it.")
+        payload = text_payload(person.wa_id, msg)
     elif settings.TURN_SESSION_TEMPLATE_NAME and settings.TURN_TEMPLATE_NAMESPACE:
         payload = template_payload(person.wa_id, settings.TURN_SESSION_TEMPLATE_NAME,
                                    settings.TURN_TEMPLATE_LANGUAGE)
         payload["template"]["components"] = [{"type": "body", "parameters": [
             {"type": "text", "text": when}]}]
+    elif getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        payload = text_payload(person.wa_id, msg)
     else:
         return None
     return OutboundMessage.objects.get_or_create(dedupe_key=key, defaults={
@@ -163,14 +168,16 @@ def queue_session_reminder(session, reminder_type="24h"):
     if person.is_simulated or not person.consented or not person.wa_id or session.status != "scheduled":
         return None
     when = timezone.localtime(session.starts_at).strftime("%d %b %Y at %H:%M")
+    c_name = (session.counsellor.get_full_name() or session.counsellor.username).strip() if session.counsellor_id else ""
+    who = f" with Counsellor {c_name}" if c_name else ""
     key = f"session_reminder_{reminder_type}:{session.pk}"
     if OutboundMessage.objects.filter(dedupe_key=key).exists():
         return None
 
     if reminder_type == "24h":
-        msg = f"Reminder: Your MindBridge session is scheduled for tomorrow at {when}. Reply here if you need to reschedule."
+        msg = f"Reminder: Your MindBridge session{who} is scheduled for tomorrow at {when} EAT. Reply here if you need to reschedule."
     else:
-        msg = f"Reminder: Your MindBridge session is starting soon ({when}). Reply here if you are ready or need to talk."
+        msg = f"Reminder: Your MindBridge session{who} is starting soon ({when} EAT). Reply here if you are ready or need to talk."
 
     if person.last_inbound_at and person.last_inbound_at >= timezone.now() - timedelta(hours=23):
         payload = text_payload(person.wa_id, msg)
@@ -179,6 +186,8 @@ def queue_session_reminder(session, reminder_type="24h"):
                                    settings.TURN_TEMPLATE_LANGUAGE)
         payload["template"]["components"] = [{"type": "body", "parameters": [
             {"type": "text", "text": msg}]}]
+    elif getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        payload = text_payload(person.wa_id, msg)
     else:
         return None
     return OutboundMessage.objects.get_or_create(dedupe_key=key, defaults={
@@ -267,7 +276,15 @@ def deliver_due(limit=50):
                             if btn_lines:
                                 text_body = f"{text_body}\n\n" + "\n".join(btn_lines)
                     elif "template" in item.payload:
-                        text_body = f"[MindBridge Notice]: {item.payload['template'].get('name', 'Notification')}"
+                        comps = item.payload["template"].get("components") or []
+                        params = comps[0].get("parameters", []) if comps and isinstance(comps[0], dict) else []
+                        param_text = params[0].get("text", "") if params and isinstance(params[0], dict) else ""
+                        if param_text and "Reminder:" in param_text:
+                            text_body = param_text
+                        elif param_text:
+                            text_body = f"Your MindBridge session is scheduled for {param_text}. Reply here if you need to change it."
+                        else:
+                            text_body = f"[MindBridge Notice]: {item.payload['template'].get('name', 'Notification')}"
 
                     if not to_wa or not text_body:
                         continue
@@ -468,8 +485,26 @@ def process_message(participant, body, external_id):
             val = normalise(text)
             if len(re.findall(r"\b(?:i|my|me|we|you|is|are|am|have|feel|what|how|please)\b", val)) >= 2:
                 participant.preferred_language = "en"
-        active_safety = participant.alerts.filter(status="open", priority="high",
-            trigger_source__in=("Tier-1 keyword override", "response safety override")).first()
+        last_inbound = participant.inbound_messages.exclude(pk=incoming.pk).exclude(reply="").order_by("-received_at").first()
+        active_safety = (
+            participant.alerts.filter(
+                status="open",
+                priority="high",
+                trigger_source__in=("Tier-1 keyword override", "response safety override"),
+            ).first()
+            if (
+                last_inbound
+                and last_inbound.reply_source == "scripted_safety"
+                and (not prev_inbound_at or prev_inbound_at >= timezone.now() - timedelta(hours=4))
+                and command not in ("check in", "check in again", "check-in", "mood", "new chat", "new topic", "start over")
+                and extract_mood_score(command, text) is None
+                and not re.fullmatch(
+                    r"(?:hi+|hey+|hello+|helo+|sasa+|mambo+|niaje+|habari+|sema+|morning|good\s+(?:morning|afternoon|evening))",
+                    command,
+                )
+            )
+            else None
+        )
         is_booking_step = participant.consented and participant.onboarding_complete and (
             _wants_counsellor_booking(participant, command, text)
             or (participant.flow_state == "booking" and command.isdigit())
@@ -492,7 +527,7 @@ def process_message(participant, body, external_id):
             participant.consented_at = None
             if participant.flow_state != "age_ineligible":
                 participant.flow_state = "menu"
-            reply = "That's okay. Check-ins are paused. Message us whenever you're ready to continue."
+            reply = "No problem at all — I've paused your check-ins for now. My inbox is always open whenever you feel ready to talk again."
             OutboundMessage.objects.filter(participant=participant, status="pending").update(status="cancelled")
             buttons = () if participant.flow_state == "age_ineligible" else (("consent_yes", "I agree"),)
         elif active_safety and bool(re.search(r"\b(?:sina\s+mtu|sina\s+msee|hakuna\s+msee|hakuna\s+mtu|no\s+one|nobody|anyone|alone|pekee?\s+yangu|solo)\b", normalise(text))):
@@ -540,7 +575,7 @@ def process_message(participant, body, external_id):
                     reply = WELCOME
                 else:
                     participant.flow_state = "nickname"
-                    reply = "Karibu. What nickname would you like us to use? You don't need to share your real name."
+                    reply = "Karibu sana! What nickname would you like me to call you? You don't need to share your real name — just something you're comfortable with."
             else:
                 reply = CONSENT
                 buttons = (("consent_yes", "I agree"), ("consent_no", "Not now"))
@@ -554,12 +589,12 @@ def process_message(participant, body, external_id):
                 else:
                     participant.display_name = text
                     participant.flow_state = "age"
-                    reply = "What is your date of birth? Please reply in DD/MM/YYYY format (for example, 14/05/2006)."
+                    reply = f"Nice to meet you, {text}! Could you share your date of birth in DD/MM/YYYY format (for example, 14/05/2006) so we can set up the right support for you?"
             elif participant.flow_state == "age":
                 dob, calculated_age, dob_status = parse_date_of_birth(text)
                 if dob_status == "raw_age":
-                    reply = ("Please enter your full date of birth in DD/MM/YYYY format "
-                             "(for example, 14/05/2006) rather than just your age.")
+                    reply = ("Could you share your full date of birth in DD/MM/YYYY format "
+                             "(for example, 14/05/2006) rather than just your age?")
                 elif dob_status != "ok":
                     reply = ("Please enter a valid date of birth in DD/MM/YYYY format "
                              "(for example, 14/05/2006), or choose Not now.")
@@ -568,16 +603,16 @@ def process_message(participant, body, external_id):
                     participant.age = None
                     participant.date_of_birth = None
                     participant.flow_state = "age_ineligible"
-                    reply = ("Thank you for your interest. This MindBridge prototype supports youth aged 13–24, "
-                             "so we cannot complete registration for this account. If you need immediate support, "
+                    reply = ("Thank you for reaching out to us. This MindBridge prototype is currently set up for youth aged 13–24, "
+                             "so we aren't able to complete registration for this account. If you need someone to talk to right away, "
                              "please call 1190 or Kenya emergency services on 999 or 112.")
                 else:
                     participant.date_of_birth = dob
                     participant.age = calculated_age
                     if participant.age < 18:
                         participant.flow_state = "minor_consent"
-                        reply = ("Before we continue: your check-ins will be saved for your assigned counsellor. "
-                                 "You can pause or ask us to delete them. MindBridge isn't an emergency service. "
+                        reply = ("Before we go ahead, I just want to make sure you're comfortable: your check-ins are kept private for your assigned counsellor, "
+                                 "and you can pause or ask us to delete them anytime. MindBridge is here to support you, though it isn't an emergency service. "
                                  "Do you understand and want to continue? This records your agreement, not guardian permission.")
                         buttons = (("minor_yes", "I understand"), ("consent_no", "Not now"))
                     else:
@@ -585,8 +620,8 @@ def process_message(participant, body, external_id):
                         assign_counsellor(participant)
                         participant.flow_state = "location"
                         name_greeting = f"Karibu {participant.display_name}! " if participant.display_name else "Karibu! "
-                        reply = (f"{name_greeting}Which area are you closest to? "
-                                 "This helps us connect you with nearby health centres and counsellors in your community.")
+                        reply = (f"{name_greeting}Which neighbourhood are you closest to? "
+                                 "This helps us link you with counsellors and support closest to your community.")
                         buttons = (("area_kibera", "Kibera"), ("area_mathare", "Mathare"), ("area_kawangware", "Kawangware"), ("area_other", "Other"))
             elif participant.flow_state == "minor_consent":
                 if command in ("i understand", "i agree"):
@@ -595,20 +630,29 @@ def process_message(participant, body, external_id):
                     assign_counsellor(participant)
                     participant.flow_state = "location"
                     name_greeting = f"Karibu {participant.display_name}! " if participant.display_name else "Karibu! "
-                    reply = (f"{name_greeting}Which area are you closest to? "
-                             "This helps us connect you with nearby health centres and counsellors in your community.")
+                    reply = (f"{name_greeting}Which neighbourhood are you closest to? "
+                             "This helps us link you with counsellors and support closest to your community.")
                     buttons = (("area_kibera", "Kibera"), ("area_mathare", "Mathare"), ("area_kawangware", "Kawangware"), ("area_other", "Other"))
                 else:
-                    reply = "Choose I understand to continue, or Not now to pause."
+                    reply = "Just reply 'I understand' whenever you're ready to continue, or 'Not now' if you'd like to pause."
                     buttons = (("minor_yes", "I understand"), ("consent_no", "Not now"))
             else:
                 participant.flow_state = "nickname"
-                reply = "Let's finish your profile. What nickname should we use?"
+                reply = "Let's finish setting up your profile — what nickname would you like me to call you?"
+        elif command in ("who is my counsellor", "who is my counselor", "my counsellor", "my counselor", "counsellor wangu", "mshauri wangu"):
+            from .workflows import counsellor_display_name
+            assign_counsellor(participant)
+            c_name = counsellor_display_name(participant)
+            if c_name:
+                reply = f"Your assigned MindBridge counsellor is Counsellor {c_name}. Would you like to see their available appointment times or do a quick mood check-in?"
+            else:
+                reply = "A counsellor is being assigned to your profile. You can still check in or request a session anytime."
+            buttons = (("request_session", "Book Counsellor"), ("checkin", "Check in"))
         elif _wants_counsellor_booking(participant, command, text):
             reply = slot_prompt(participant)
             buttons = () if participant.flow_state == "booking" else (("checkin", "Check in"), ("pause", "Pause"))
         elif command in (
-            "check in", "check in again", "check-in", "mood", "new chat", "new topic", "start over",
+            "check in", "check in again", "check-in", "mood", "new chat", "new topic", "start over", "bot", "end session",
         ) or (
             participant.flow_state in ("menu", "booking", "note")
             and bool(re.fullmatch(
@@ -646,13 +690,17 @@ def process_message(participant, body, external_id):
                 analyse = True
                 buttons = ()
             else:
+                from .workflows import counsellor_display_name
                 chosen = area_map.get(command, text.strip()[:80] or "Other")
                 participant.area = chosen
                 participant.flow_state = "mood"
                 participant.save(update_fields=["area"])
-                reply = f"Noted, {participant.area}! Let's do your first check-in.\n\n{WELCOME}"
+                c_name = counsellor_display_name(participant)
+                c_intro = f" You've been paired with Counsellor {c_name}, who is here to support you whenever you need someone to talk to." if c_name else ""
+                reply = f"Noted, {participant.area}!{c_intro} Let's do your first check-in.\n\n{WELCOME}"
                 buttons = (("mood_1", "1 😔"), ("mood_2", "2 😕"), ("mood_3", "3 😐"), ("mood_4", "4 🙂"), ("mood_5", "5 😃"))
         elif participant.flow_state == "mood" and command in ("area_kibera", "kibera", "area_mathare", "mathare", "area_kawangware", "kawangware", "area_mukuru", "mukuru", "area_korogocho", "korogocho", "area_other", "other"):
+            from .workflows import counsellor_display_name
             area_map = {
                 "area_kibera": "Kibera", "kibera": "Kibera",
                 "area_mathare": "Mathare", "mathare": "Mathare",
@@ -662,8 +710,27 @@ def process_message(participant, body, external_id):
             }
             participant.area = area_map[command]
             participant.save(update_fields=["area"])
-            reply = f"Noted, {participant.area}! {WELCOME}"
+            c_name = counsellor_display_name(participant)
+            c_intro = f" You've been paired with Counsellor {c_name}." if c_name else ""
+            reply = f"Noted, {participant.area}!{c_intro} {WELCOME}"
             buttons = (("mood_1", "1 😔"), ("mood_2", "2 😕"), ("mood_3", "3 😐"), ("mood_4", "4 🙂"), ("mood_5", "5 😃"))
+        elif participant.flow_state == "counsellor_chat":
+            classification = classify_note(text)
+            analyse = True
+            early_signal = assess(participant, text, classification)
+            if early_signal:
+                priority, reason, source = early_signal
+                create_alert(participant, priority, reason, source)
+            if early_signal and early_signal[2] in ("Tier-1 keyword override", "response safety override"):
+                reply = scripted_reply("urgent", response_language)
+                reply_source = "scripted_safety"
+                buttons = (("request_session", "Counsellor"),)
+            else:
+                # Human counsellor is actively conversing with the participant from the dashboard;
+                # log the message and sentiment for the counsellor without interrupting with an AI reply.
+                reply = ""
+                reply_source = "awaiting_counsellor"
+                buttons = ()
         elif extract_mood_score(command, text) is not None and (
             participant.flow_state in ("mood", "note", "location", "menu") or participant.onboarding_complete
         ):
@@ -713,8 +780,12 @@ def process_message(participant, body, external_id):
                 .exclude(reply="").exclude(reply_source__in=("", "scripted_workflow", "scripted_safety"))
                 .filter(received_at__gte=session_cutoff)
                 .order_by("-received_at").values("body", "reply")[:6])
-            if early_signal and early_signal[0] == "high":
+            is_early_crisis = bool(
+                early_signal and early_signal[2] in ("Tier-1 keyword override", "response safety override")
+            )
+            if is_early_crisis:
                 reply = scripted_reply("urgent", response_language)
+                reply_source = "scripted_safety"
             else:
                 generated_reply = generate_response(text, {"language": response_language,
                     "history": list(reversed(history))})
@@ -722,8 +793,8 @@ def process_message(participant, body, external_id):
                 reply_source = getattr(generated_reply, "source",
                     "unknown_model_source" if generated_reply else "scripted_fallback")
             # Context-sensitive buttons: keep normal conversation human-like without repetitive menu footers.
-            # Only show the Counsellor action button if there is an active risk signal or the assistant is explicitly offering a counsellor hand-off after initial exploration.
-            if early_signal or (len(history) >= 1 and re.search(r"\b(?:counsellor|counselor|mshauri)\b", reply, re.I)):
+            # Only show the Counsellor action button on immediate crisis or after at least one conversational exchange exploring the issue.
+            if is_early_crisis or (len(history) >= 1 and (early_signal or re.search(r"\b(?:counsellor|counselor|mshauri)\b", reply, re.I))):
                 buttons = (("request_session", "Counsellor"),)
             else:
                 buttons = ()
@@ -743,7 +814,7 @@ def process_message(participant, body, external_id):
         if signal:
             priority, reason, source = signal
             create_alert(participant, priority, reason, source)
-            if priority == "high":
+            if source in ("Tier-1 keyword override", "response safety override"):
                 if reply_source != "scripted_safety":
                     reply = scripted_reply(response_kind if response_kind in ("urgent", "friend_risk")
                                            else "urgent", response_language)
