@@ -204,6 +204,35 @@ def send_counsellor_message(request, pk):
     c_name = (request.user.get_full_name() or request.user.username).strip()
     action = request.POST.get("action", "send")
 
+    if action == "send_weekly_checkin":
+        name_part = f" {person.display_name}" if person.display_name else ""
+        checkin_text = (
+            f"Sema{name_part}! It's time for your weekly MindBridge check-in. "
+            "How have you been feeling this week? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa."
+        )
+        person.flow_state = "mood"
+        person.save(update_fields=["flow_state"])
+        today = timezone.localdate()
+        week_start = today - timedelta(days=today.weekday())
+        WeeklyCheckIn.objects.get_or_create(participant=person, week_start=week_start, defaults={"status": "pending"})
+        sent_live = False
+        if person.wa_id and not person.is_simulated and getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+            provider_id = send_green_api_message(person.wa_id, checkin_text)
+            sent_live = bool(provider_id)
+        InboundMessage.objects.create(
+            external_id=f"weekly-checkin-prompt:{uuid.uuid4().hex[:12]}",
+            participant=person,
+            body="[Automated Weekly Check-In Prompt Dispatched]",
+            reply=checkin_text,
+            reply_source="weekly_checkin_scheduler",
+            delivered=bool(sent_live or person.is_simulated),
+        )
+        if sent_live:
+            messages.success(request, f"Weekly check-in prompt sent to {person.display_name}'s WhatsApp.")
+        else:
+            messages.success(request, f"Weekly check-in prompt logged to {person.display_name}'s conversation thread.")
+        return redirect("participant_detail", pk=pk)
+
     if action == "end_chat":
         person.flow_state = "menu"
         person.save(update_fields=["flow_state"])
