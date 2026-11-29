@@ -9,6 +9,7 @@ urlpatterns = [
     path("preview/whatsapp/message/", views.simulator_message, name="simulator_message"),
     path("", views.dashboard, name="dashboard"),
     path("alerts/", views.alerts, name="alerts"),
+    path("alerts/poll/", views.alerts_poll, name="alerts_poll"),
     path("alerts/<int:pk>/review/", views.review_alert, name="review_alert"),
     path("participants/", views.participants, name="participants"),
     path("participants/<int:pk>/", views.participant_detail, name="participant_detail"),

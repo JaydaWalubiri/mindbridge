@@ -67,6 +67,23 @@ def dashboard(request):
 
 
 @login_required
+def alerts_poll(request):
+    """Lightweight JSON feed so the counsellor dashboard can show/sound new high-priority alerts."""
+    if request.user.is_staff:
+        return JsonResponse({"high_open": 0, "total_open": 0, "latest_high_id": 0})
+    open_alerts = RiskAlert.objects.filter(participant__in=assigned(request.user), status=RiskAlert.OPEN)
+    high = open_alerts.filter(priority="high").select_related("participant").order_by("-created_at")
+    latest = high.first()
+    return JsonResponse({
+        "high_open": high.count(),
+        "total_open": open_alerts.count(),
+        "latest_high_id": latest.pk if latest else 0,
+        "latest_high_participant": latest.participant.display_name if latest else "",
+        "latest_high_reason": latest.reason if latest else "",
+    })
+
+
+@login_required
 @counsellor_only
 def alerts(request):
     status = request.GET.get("status", "open")

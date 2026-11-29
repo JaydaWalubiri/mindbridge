@@ -97,6 +97,18 @@ class WholeJourneyTests(TestCase):
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()["received"],0)
 
+    def test_alert_poll_reports_only_own_high_priority_alerts(self):
+        from .models import RiskAlert
+        person=self.onboard()
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get("/alerts/poll/").json()["high_open"],0)
+        alert=RiskAlert.objects.create(participant=person,priority="high",reason="Urgent keyword review",trigger_source="Tier-1 keyword override")
+        data=self.client.get("/alerts/poll/").json()
+        self.assertEqual(data["high_open"],1)
+        self.assertEqual(data["latest_high_id"],alert.pk)
+        page=self.client.get("/").content.decode()
+        self.assertIn("alert-banner",page)
+
     def test_counsellor_can_send_weekly_checkin_prompt_from_dashboard(self):
         person=self.onboard()
         self.client.force_login(self.user)
