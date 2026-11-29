@@ -15,10 +15,9 @@ from .response_policy import normalise, route, scripted_reply, select_language
 
 CONSENT = ("Welcome to MindBridge! Karibu — I'm here to listen, check in on how you're doing, and connect you with a caring counsellor whenever you need one. "
            "To help us support you, is it okay if we save your check-ins for your counsellor? Reply 'I agree' to get started, or 'Not now'.")
-WELCOME = ("Sema! How are you feeling today? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa. "
-           "You can also type 'Counsellor' or 'Book session' anytime to schedule a free session.")
+WELCOME = "Sema! How are you feeling today? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa."
 AFTER_MOOD = ("Thank you for checking in. Would you like to share more about how things have been going? "
-              "Just write to me — I am here to listen and assist where I can, or type 'Counsellor' anytime if you'd like to book a session.")
+              "Just write to me — I am here to listen and assist where I can.")
 SUPPORT = ("Thanks for reaching out — I've shared this with your counsellor so they can check in on you too. "
            "If you are in immediate danger right now, please reach out to a trusted adult or call Kenya emergency services on 999 or 112.")
 
@@ -655,18 +654,6 @@ def process_message(participant, body, external_id):
             else:
                 participant.flow_state = "nickname"
                 reply = "Let's finish setting up your profile — what nickname would you like me to call you?"
-        elif command in ("help", "menu", "options", "commands"):
-            from .workflows import counsellor_display_name
-            c_name = counsellor_display_name(participant)
-            c_part = f" with Counsellor {c_name}" if c_name else ""
-            reply = (
-                "Here is how we can chat anytime:\n"
-                "- Reply with a number (1 to 5) to log your mood\n"
-                "- Write freely about anything on your mind and I'll listen and help\n"
-                f"- Type 'Book session' or 'Counsellor' to schedule a free session{c_part}\n"
-                "- Type 'Who is my counsellor', 'Privacy', or 'Pause' anytime"
-            )
-            buttons = (("checkin", "Check in"), ("request_session", "Book Counsellor"))
         elif command in ("who is my counsellor", "who is my counselor", "my counsellor", "my counselor", "counsellor wangu", "mshauri wangu"):
             from .workflows import counsellor_display_name
             assign_counsellor(participant)
@@ -725,8 +712,7 @@ def process_message(participant, body, external_id):
                 participant.save(update_fields=["area"])
                 c_name = counsellor_display_name(participant)
                 c_intro = (
-                    f" You've been paired with Counsellor {c_name}, who is here to support you "
-                    "(you can type 'Book session' or 'Counsellor' anytime to schedule a meeting with them)."
+                    f" You've been paired with Counsellor {c_name}, who is here to support you whenever you'd like to talk or book a session."
                     if c_name else ""
                 )
                 reply = f"Noted, {participant.area}!{c_intro} Let's do your first check-in.\n\n{WELCOME}"
