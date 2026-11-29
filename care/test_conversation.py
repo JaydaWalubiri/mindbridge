@@ -88,7 +88,7 @@ class ConversationClientTests(SimpleTestCase):
         with patch("care.model_ports.build_opener") as opener:
             reply = generate_response("Nataka kujiumiza", {"language": "sw"})
             self.assertIn("999", reply)
-            self.assertIn("usisubiri", reply)
+            self.assertIn("0722 178 177", reply)
             generate_response("What pills should I buy?", {"language": "en"})
             opener.assert_not_called()
 
@@ -156,6 +156,10 @@ class SafetyWorkflowTests(TestCase):
             generator.assert_not_called()
         self.assertIn("999", incoming.reply)
         self.assertEqual(self.person.alerts.count(), 1)
+        with patch("care.services.generate_response", return_value="I hear how heavy school fees have been. How long has this been weighing on you?") as generator:
+            explaining, _ = process_message(self.person, "My family is struggling with school fees and I feel overwhelmed", "explain-why")
+            generator.assert_called_once()
+        self.assertIn("school fees", explaining.reply)
         self.person.alerts.update(status="reviewed")
         self.person.flow_state = "menu"
         self.person.save()

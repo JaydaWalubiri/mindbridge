@@ -30,16 +30,20 @@ def assign_counsellor(person):
 
 
 def queue_staff_notice(person, user, message, key):
-    from .services import template_payload
+    from .services import template_payload, text_payload
     if person.is_simulated or not user or not person.consented:
         return None
     profile = CounsellorProfile.objects.filter(user=user, notification_opt_in=True).first()
-    if not (profile and profile.whatsapp_number and settings.TURN_STAFF_TEMPLATE_NAME
-            and settings.TURN_TEMPLATE_NAMESPACE):
+    if not (profile and profile.whatsapp_number):
         return None
-    payload = template_payload(profile.whatsapp_number, settings.TURN_STAFF_TEMPLATE_NAME,
-                               settings.TURN_TEMPLATE_LANGUAGE)
-    payload["template"]["components"] = [{"type": "body", "parameters": [{"type": "text", "text": message}]}]
+    if settings.TURN_STAFF_TEMPLATE_NAME and settings.TURN_TEMPLATE_NAMESPACE:
+        payload = template_payload(profile.whatsapp_number, settings.TURN_STAFF_TEMPLATE_NAME,
+                                   settings.TURN_TEMPLATE_LANGUAGE)
+        payload["template"]["components"] = [{"type": "body", "parameters": [{"type": "text", "text": message}]}]
+    elif getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        payload = text_payload(profile.whatsapp_number, message)
+    else:
+        return None
     return OutboundMessage.objects.get_or_create(dedupe_key=key, defaults={
         "participant": person, "recipient_counsellor": user, "payload": payload})[0]
 
@@ -170,7 +174,10 @@ def run_escalations():
                                    f"escalation:{alert.pk}:admin:{admin.pk}")
             if person.consented and person.wa_id and not person.is_simulated:
                 key = f"escalation:{alert.pk}:support"
-                if person.last_inbound_at and person.last_inbound_at >= timezone.now()-timedelta(hours=23):
+                if (person.last_inbound_at and person.last_inbound_at >= timezone.now()-timedelta(hours=23)) or (
+                    getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", "")
+                    and not (settings.TURN_SUPPORT_TEMPLATE_NAME and settings.TURN_TEMPLATE_NAMESPACE)
+                ):
                     OutboundMessage.objects.get_or_create(dedupe_key=key, defaults={
                         "participant": person, "payload": text_payload(person.wa_id, SUPPORT)})
                 else:
