@@ -424,6 +424,12 @@ def green_api_webhook(request):
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST", "GET", "HEAD"])
 
+    expected_token = getattr(settings, "GREEN_API_WEBHOOK_TOKEN", "")
+    if expected_token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header not in (expected_token, f"Bearer {expected_token}"):
+            return JsonResponse({"error": "invalid webhook token"}, status=403)
+
     try:
         raw_body = request.body.decode("utf-8") if isinstance(request.body, bytes) else request.body
         payload = json.loads(raw_body)

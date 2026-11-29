@@ -1,4 +1,74 @@
-{% extends 'care/base.html' %}{% block title %}Participants{% endblock %}{% block crumb %}Participants{% endblock %}{% block content %}
-<div class="page-heading"><div><div class="eyebrow">PEOPLE &amp; PROGRESS</div><h1>Participants</h1><p>See check-in history, profile details, language preferences, and coordinate follow-up.</p></div></div><form class="search-form" method="get"><label class="sr-only" for="search">Search participants</label><input id="search" name="q" value="{{ q }}" placeholder="Search by name or participant code"><button class="button" type="submit">Search</button></form>
-<section class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>Participant</th><th>Age &amp; Area</th><th>Language</th><th>Check-ins &amp; Activity</th><th>Assigned counsellor</th><th>Profile</th></tr></thead><tbody>{% for person in people %}<tr><td><strong>{{ person.display_name }}</strong><small class="block">{{ person.code }} · {% if person.is_simulated %}Demo record{% else %}Live WhatsApp{% endif %}</small></td><td>{% if person.age %}Age {{ person.age }}{% if person.date_of_birth %}<small class="block">DOB: {{ person.date_of_birth|date:'d/m/Y' }}</small>{% endif %}{% else %}Age N/A{% endif %}<small class="block">{{ person.area|default:'Area not set' }}</small></td><td><span class="badge medium">{{ person.get_preferred_language_display }}</span></td><td>{% with latest_mood=person.moods.first %}Mood: {% if latest_mood %}<strong>{{ latest_mood.score }} / 5</strong>{% else %}No check-in{% endif %}{% endwith %}<small class="block">{{ person.inbound_messages.count }} messages{% if person.last_inbound_at %} · Last active {{ person.last_inbound_at|date:'d M, H:i' }}{% endif %}</small></td><td>{{ person.counsellor.get_full_name|default:person.counsellor.username|default:'Unassigned' }}</td><td><a class="name-link" href="{% url 'participant_detail' person.pk %}">View profile →</a></td></tr>{% empty %}<tr><td colspan="6" class="empty">No participants found.</td></tr>{% endfor %}</tbody></table></div></section>
+{% extends 'care/base.html' %}
+{% block title %}Participants{% endblock %}
+{% block crumb %}Participants{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <h1>Participants</h1>
+    <form class="search-form" method="get" style="margin:0;width:min(380px,100%);">
+        <label class="sr-only" for="search">Search participants</label>
+        <input id="search" type="text" name="q" value="{{ q }}" placeholder="Search by name or code...">
+        <button class="button primary compact" type="submit">Search</button>
+        {% if q %}
+        <a class="button compact" href="{% url 'participants' %}">Clear</a>
+        {% endif %}
+    </form>
+</div>
+
+<section class="panel">
+    <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>Participant</th>
+                    <th>Settlement &amp; Age</th>
+                    <th>Language</th>
+                    <th>Latest check-in</th>
+                    <th>Counsellor</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for person in people %}
+                <tr>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <span class="user-avatar" aria-hidden="true">{{ person.display_name|first|upper }}</span>
+                            <div>
+                                <strong><a class="name-link" href="{% url 'participant_detail' person.pk %}">{{ person.display_name }}</a></strong>
+                                <small class="block">{{ person.code }}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {{ person.area|default:'Not set' }}
+                        <small class="block">{% if person.age %}Age {{ person.age }}{% else %}Age —{% endif %}</small>
+                    </td>
+                    <td><span class="badge">{{ person.get_preferred_language_display }}</span></td>
+                    <td>
+                        {% with latest_mood=person.moods.first %}
+                        {% if latest_mood %}
+                        <span class="badge {% if latest_mood.score <= 2 %}high{% elif latest_mood.score == 3 %}medium{% else %}low{% endif %}">Mood {{ latest_mood.score }} / 5</span>
+                        {% else %}
+                        <span class="badge">No check-in yet</span>
+                        {% endif %}
+                        {% endwith %}
+                        {% if person.last_inbound_at %}<small class="block">{{ person.last_inbound_at|date:'d M, H:i' }}</small>{% endif %}
+                    </td>
+                    <td>{{ person.counsellor.get_full_name|default:person.counsellor.username|default:'Unassigned' }}</td>
+                    <td>
+                        <div class="action-row">
+                            <a class="button compact" href="{% url 'participant_detail' person.pk %}">Profile</a>
+                            <a class="button compact light" href="{% url 'participant_detail' person.pk %}#counsellor-chat">Chat</a>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="empty">No participants found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
 {% endblock %}

@@ -1,45 +1,175 @@
-{% extends 'care/base.html' %}{% block title %}Overview{% endblock %}{% block content %}
-<div class="page-heading"><div><div class="eyebrow">YOUR WORKSPACE</div><h1>Overview</h1><p>Welcome back, {{ user.first_name|default:user.username }}. Here is what needs your attention.</p></div><span class="date-chip">{% now 'l, d F Y' %}</span></div>
-<div class="hero"><div><span class="hero-kicker">CARE, AT A GLANCE</span><h2>Every check-in matters.</h2><p>Review new alerts, follow participants’ progress, and plan your next conversations in one place.</p><a class="button light" href="{% url 'alerts' %}">Review alerts <span>↗</span></a></div><div class="hero-art" aria-hidden="true"><div class="orb orb-one"></div><div class="orb orb-two"></div><div class="hero-heart">✳</div></div></div>
-<div class="stat-grid"><div class="stat-card"><span class="stat-icon rose">◇</span><div><span class="stat-label">Needs review</span><strong>{{ open_count }}</strong><small>Open alerts</small></div></div><div class="stat-card"><span class="stat-icon mint">♧</span><div><span class="stat-label">Participants</span><strong>{{ total_people }}</strong><small>In your workspace</small></div></div><div class="stat-card"><span class="stat-icon lilac">▣</span><div><span class="stat-label">Upcoming sessions</span><strong>{{ upcoming_count }}</strong><small>Scheduled from today</small></div></div></div>
-<section class="panel">
-    <div class="panel-head">
-        <div>
-            <h3>Participant Wellbeing & Sentiment Monitor</h3>
-            <p>Prioritises participants expressing negative emotional distress</p>
-        </div>
-        <div style="display:flex;gap:8px;font-size:12px;">
-            <span class="badge high">Negative: {{ sentiment_stats.negative }}</span>
-            <span class="badge medium">Neutral: {{ sentiment_stats.neutral }}</span>
-            <span class="badge low">Positive: {{ sentiment_stats.positive }}</span>
+{% extends 'care/base.html' %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<section class="editorial-banner">
+    <div>
+        <h1>Welcome back, {{ user.first_name|default:user.username }}</h1>
+        <p class="editorial-quote">“Behind every check-in number is a young person deciding whether it feels safe to be honest today.”</p>
+    </div>
+    <div class="editorial-banner-actions">
+        <span class="banner-date">{% now 'l, d F Y' %}</span>
+        <div class="action-row">
+            <a class="button white compact" href="{% url 'availability' %}">My availability</a>
+            <a class="button light compact" href="{% url 'participants' %}">Participants ({{ total_people }})</a>
         </div>
     </div>
+</section>
 
-    {% for entry in recent_sentiment %}
+{% if open_count > 0 %}
+<div class="alert-bar" role="region" aria-label="Open alerts">
+    <div class="alert-bar-left">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span><strong>{{ open_count }} open alert{{ open_count|pluralize }}</strong> waiting for your review</span>
+    </div>
+    <a class="button danger compact" href="{% url 'alerts' %}">View alerts →</a>
+</div>
+{% endif %}
+
+<div class="stat-grid four">
+    <div class="stat-card {% if open_count > 0 %}urgent-card{% endif %}">
+        <span class="stat-icon {% if open_count > 0 %}alert-tone{% endif %}" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </span>
+        <div>
+            <span class="stat-label">Open alerts</span>
+            <strong>{{ open_count }}</strong>
+        </div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+        </span>
+        <div>
+            <span class="stat-label">Participants</span>
+            <strong>{{ total_people }}</strong>
+        </div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </span>
+        <div>
+            <span class="stat-label">Upcoming sessions</span>
+            <strong>{{ upcoming_count }}</strong>
+        </div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        </span>
+        <div>
+            <span class="stat-label">Session requests</span>
+            <strong>{{ request_count }}</strong>
+        </div>
+    </div>
+</div>
+
+<div class="two-col">
+    <section class="panel {% if open_count > 0 %}alert-accent{% endif %}">
+        <div class="panel-head">
+            <h3>Open alerts</h3>
+            <a href="{% url 'alerts' %}">View all →</a>
+        </div>
+        {% for alert in recent_alerts %}
         <div class="list-row">
+            <span class="row-icon {% if alert.priority == 'high' %}urgent{% endif %}" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
             <div class="row-text">
-                <strong>{{ entry.participant.display_name }}</strong>
-                <small style="color:var(--text-muted,#555);">"{{ entry.body|truncatechars:110 }}"</small>
+                <strong><a class="name-link" href="{% url 'participant_detail' alert.participant_id %}">{{ alert.participant.display_name }}</a></strong>
+                <small>{{ alert.reason }}</small>
+            </div>
+            <div class="row-end">
+                <span class="badge {% if alert.priority == 'high' %}high{% else %}medium{% endif %}">{{ alert.get_priority_display }}</span>
+                <small>{{ alert.created_at|date:'d M, H:i' }}</small>
+            </div>
+        </div>
+        {% empty %}
+        <div class="empty">No open alerts right now.</div>
+        {% endfor %}
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <h3>Upcoming sessions</h3>
+            <a href="{% url 'sessions' %}">View all →</a>
+        </div>
+        {% for session in upcoming_sessions %}
+        <div class="list-row">
+            <span class="user-avatar" aria-hidden="true">{{ session.participant.display_name|first|upper }}</span>
+            <div class="row-text">
+                <strong><a class="name-link" href="{% url 'participant_detail' session.participant_id %}">{{ session.participant.display_name }}</a></strong>
+                <small>{{ session.starts_at|date:'D, d M Y' }}</small>
+            </div>
+            <div class="row-end">
+                <strong>{{ session.starts_at|date:'H:i' }} EAT</strong>
+                <small><a class="name-link" href="{% url 'participant_detail' session.participant_id %}#counsellor-chat">Open chat →</a></small>
+            </div>
+        </div>
+        {% empty %}
+        <div class="empty">No upcoming sessions scheduled.</div>
+        {% endfor %}
+    </section>
+</div>
+
+<div class="two-col">
+    <section class="panel">
+        <div class="panel-head">
+            <h3>Recent check-in notes</h3>
+            <div class="badge-group">
+                <span class="badge high">Negative {{ sentiment_stats.negative }}</span>
+                <span class="badge">Neutral {{ sentiment_stats.neutral }}</span>
+                <span class="badge low">Positive {{ sentiment_stats.positive }}</span>
+            </div>
+        </div>
+
+        {% for entry in recent_sentiment %}
+        <div class="list-row">
+            <span class="user-avatar" aria-hidden="true">{{ entry.participant.display_name|first|upper }}</span>
+            <div class="row-text">
+                <strong><a class="name-link" href="{% url 'participant_detail' entry.participant.pk %}">{{ entry.participant.display_name }}</a></strong>
+                <small>“{{ entry.body|truncatechars:95 }}”</small>
             </div>
 
             <div class="row-end">
-                <span class="badge {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% else %}medium{% endif %}">
-                    {{ entry.sentiment_label|title }}
-                </span>
-                {% if entry.sentiment_score != None %}
-                    <small>Confidence: {% widthratio entry.sentiment_score 1 100 %}%</small>
-                {% endif %}
+                <div class="badge-group">
+                    <span class="badge {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% endif %}">
+                        {{ entry.sentiment_label|title }}
+                    </span>
+                    {% if entry.sentiment_score != None %}
+                    <span class="conf-wrap">
+                        <span class="conf-bar">
+                            <span class="conf-fill {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% endif %}" style="width: {% widthratio entry.sentiment_score 1 100 %}%;"></span>
+                        </span>
+                        {% widthratio entry.sentiment_score 1 100 %}%
+                    </span>
+                    {% endif %}
+                </div>
                 <small>{{ entry.received_at|date:'d M, H:i' }}</small>
-                <a class="button compact" href="{% url 'participant_detail' entry.participant.pk %}">
-                    Review participant →
-                </a>
             </div>
         </div>
-    {% empty %}
-        <div class="empty">
-            All participants are currently within normal sentiment ranges. No distress signals detected.
+        {% empty %}
+        <div class="empty">No recent check-in notes yet.</div>
+        {% endfor %}
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <h3>Session requests</h3>
+            <a href="{% url 'availability' %}">My availability →</a>
         </div>
-    {% endfor %}
-</section>
-<div class="two-col"><section class="panel"><div class="panel-head"><div><h3>Recent alerts</h3><p>Check-ins that may need a follow-up</p></div><a href="{% url 'alerts' %}">View all →</a></div>{% for alert in recent_alerts %}<div class="list-row"><span class="row-icon {% if alert.priority == 'high' %}urgent{% endif %}">◇</span><div class="row-text"><strong>{{ alert.participant.display_name }}</strong><small>{{ alert.reason }}</small></div><div class="row-end"><span class="badge {% if alert.priority == 'high' %}high{% else %}medium{% endif %}">{{ alert.get_priority_display }}</span><small>{{ alert.created_at|date:'d M, H:i' }}</small></div></div>{% empty %}<div class="empty">No open alerts right now.</div>{% endfor %}</section><section class="panel"><div class="panel-head"><div><h3>Upcoming sessions</h3><p>Your scheduled conversations</p></div><a href="{% url 'sessions' %}">View all →</a></div>{% for session in upcoming_sessions %}<div class="list-row"><span class="row-icon">▣</span><div class="row-text"><strong>{{ session.participant.display_name }}</strong><small>{{ session.starts_at|date:'l, d F' }}</small></div><div class="row-end"><strong>{{ session.starts_at|date:'H:i' }}</strong><small>EAT</small></div></div>{% empty %}<div class="empty">No upcoming sessions scheduled.</div>{% endfor %}</section></div>
-<section class="panel"><div class="panel-head"><div><h3>Counselling requests</h3><p>{{ request_count }} awaiting scheduling · refresh this page for new requests</p></div><a href="{% url 'availability' %}">Manage my availability →</a></div>{% for item in pending_requests %}<div class="list-row"><div class="row-text"><strong>{{ item.participant.display_name }}</strong><small>{{ item.participant.code }} · {{ item.requested_at|date:'d M, H:i' }}</small></div><a class="button compact" href="{% url 'book_session' item.participant.pk %}">Schedule session</a></div>{% empty %}<div class="empty">No requests awaiting scheduling.</div>{% endfor %}</section>{% endblock %}
+        {% for item in pending_requests %}
+        <div class="list-row">
+            <span class="user-avatar" aria-hidden="true">{{ item.participant.display_name|first|upper }}</span>
+            <div class="row-text">
+                <strong><a class="name-link" href="{% url 'participant_detail' item.participant.pk %}">{{ item.participant.display_name }}</a></strong>
+                <small>Requested {{ item.requested_at|date:'d M, H:i' }}</small>
+            </div>
+            <a class="button compact primary" href="{% url 'book_session' item.participant.pk %}">Schedule</a>
+        </div>
+        {% empty %}
+        <div class="empty">No pending requests.</div>
+        {% endfor %}
+    </section>
+</div>
+{% endblock %}

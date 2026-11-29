@@ -180,6 +180,10 @@ class MissedCheckInTests(TestCase):
     def test_two_missed_weeks_flag_once(self):
         run_weekly_checkins(self.monday)
         run_weekly_checkins(self.monday)
+        alert = self.person.alerts.get(reason="Two missed weekly check-ins")
+        alert.status = "reviewed"
+        alert.save(update_fields=["status"])
+        run_weekly_checkins(self.monday + timedelta(days=1))
         self.assertEqual(self.person.alerts.filter(reason="Two missed weekly check-ins").count(), 1)
 
     def test_one_missed_week_does_not_flag(self):

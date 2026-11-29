@@ -1,33 +1,430 @@
-{% extends 'care/base.html' %}{% block title %}{{ person.display_name }}{% endblock %}{% block crumb %}Participant profile{% endblock %}{% block content %}
-<div class="page-heading"><div><div class="eyebrow">PARTICIPANT {{ person.code }}</div><h1>{{ person.display_name }}</h1><p><strong>Location:</strong> {{ person.area|default:'Area not provided' }}{% if person.age %} · <strong>Age:</strong> {{ person.age }}{% if person.date_of_birth %} (DOB: {{ person.date_of_birth|date:'d M Y' }}){% endif %}{% endif %} · <strong>Language:</strong> {{ person.get_preferred_language_display }} · {% if person.is_simulated %}<span class="badge low">TEST RECORD</span>{% else %}<span class="badge medium">LIVE WHATSAPP</span>{% endif %} · <strong>Assigned to:</strong> {{ person.counsellor.get_full_name|default:person.counsellor.username|default:'No counsellor yet' }}{% if latest_checkin %} · <strong>Weekly check-in:</strong> <span class="badge {% if latest_checkin.status == 'completed' %}low{% elif latest_checkin.status == 'pending' %}medium{% else %}high{% endif %}">{{ latest_checkin.get_status_display }}</span>{% endif %}</p><form method="post" action="{% url 'participant_detail' person.pk %}" style="display:inline-flex;gap:8px;align-items:center;margin-top:6px;">{% csrf_token %}<label for="area-select" style="font-size:12px;margin:0;">Settlement:</label><select name="area" id="area-select" style="padding:3px 8px;border-radius:6px;font-size:12px;"><option value="" {% if not person.area %}selected{% endif %}>— Not provided —</option><option value="Kibera" {% if person.area == 'Kibera' %}selected{% endif %}>Kibera</option><option value="Mathare" {% if person.area == 'Mathare' %}selected{% endif %}>Mathare</option><option value="Mukuru" {% if person.area == 'Mukuru' %}selected{% endif %}>Mukuru</option><option value="Kawangware" {% if person.area == 'Kawangware' %}selected{% endif %}>Kawangware</option><option value="Korogocho" {% if person.area == 'Korogocho' %}selected{% endif %}>Korogocho</option></select><button type="submit" class="button compact">Save</button></form></div><a class="button primary" href="{% url 'book_session' person.pk %}">Book counselling session +</a></div>
-<div class="two-col profile-grid"><section class="panel"><div class="panel-head"><div><h3>Mood history</h3><p>Check-ins over the last four weeks · score 1–5</p></div></div><div class="chart-wrap"><canvas id="mood-chart" role="img" aria-label="Mood history chart"></canvas><div id="chart-empty" class="empty" hidden>No mood entries recorded yet.</div></div></section><section class="panel"><div class="panel-head"><div><h3>Recent check-ins</h3><p>Visible to assigned care staff</p></div></div>{% for entry in moods %}<div class="entry"><div><strong>{{ entry.recorded_at|date:'d M Y, H:i' }}</strong><span class="badge medium">{{ entry.score }} / 5</span></div>{% if entry.note %}<p>{{ entry.note }}</p>{% endif %}{% if entry.sentiment_label %}<small>Sentiment: {{ entry.sentiment_label }} · confidence {{ entry.sentiment_score|floatformat:2 }}</small><small class="block">{% if entry.sentiment_risk_eligible %}Included in risk checks{% else %}Baseline result · excluded from risk checks{% endif %}</small>{% endif %}</div>{% empty %}<div class="empty">No check-ins available.</div>{% endfor %}</section></div>
-<div class="two-col"><section class="panel"><div class="panel-head"><h3>Recent alerts</h3></div>{% for alert in alerts %}<div class="list-row"><div class="row-text"><strong>{{ alert.reason }}</strong>{% if alert.matched_terms %}<small>Matched phrases: {{ alert.matched_terms|join:", " }}</small>{% endif %}<small>{{ alert.trigger_source }}</small><small>{{ alert.created_at|date:'d M Y, H:i' }}</small></div><span class="badge {% if alert.status == 'open' %}high{% endif %}">{{ alert.get_status_display }}</span></div>{% empty %}<div class="empty">No alerts for this participant.</div>{% endfor %}</section><section class="panel"><div class="panel-head"><h3>Sessions</h3></div>{% for session in sessions %}<div class="list-row"><div class="row-text"><strong>{{ session.starts_at|date:'d M Y, H:i' }}</strong><small>{{ session.get_status_display }}</small></div></div>{% empty %}<div class="empty">No sessions yet.</div>{% endfor %}</section></div>
-{{ chart_labels|json_script:'chart-labels' }}{{ chart_scores|json_script:'chart-scores' }}<script>function safeParse(id){try{let v=JSON.parse(document.getElementById(id).textContent);if(typeof v==='string')v=JSON.parse(v);return Array.isArray(v)?v:[];}catch(e){return[];}}const labels=safeParse('chart-labels');const scores=safeParse('chart-scores');const canvas=document.getElementById('mood-chart');if(!scores.length){canvas.hidden=true;document.getElementById('chart-empty').hidden=false}else{const c=canvas.getContext('2d');function draw(){let w=canvas.parentElement.clientWidth,h=235,d=devicePixelRatio||1;canvas.width=w*d;canvas.height=h*d;canvas.style.width=w+'px';canvas.style.height=h+'px';c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);const x=i=>44+i*(w-64)/Math.max(1,scores.length-1),y=v=>h-35-(v-1)*(h-65)/4;c.font='12px sans-serif';c.strokeStyle='#e7e9e4';c.fillStyle='#7d8985';for(let n=1;n<=5;n++){c.beginPath();c.moveTo(38,y(n));c.lineTo(w-12,y(n));c.stroke();c.fillText(n,15,y(n)+4)}c.strokeStyle='#18776b';c.lineWidth=3;c.beginPath();scores.forEach((v,i)=>i?c.lineTo(x(i),y(v)):c.moveTo(x(i),y(v)));c.stroke();scores.forEach((v,i)=>{c.beginPath();c.arc(x(i),y(v),4.5,0,Math.PI*2);c.fillStyle='#18776b';c.fill();if(scores.length<=8){c.fillStyle='#7d8985';c.fillText(labels[i],Math.max(38,x(i)-15),h-10)}})}draw();window.addEventListener('resize',draw)}</script>
-<section class="panel" id="counsellor-chat" style="margin-bottom:20px;">
-    <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+{% extends 'care/base.html' %}
+{% block title %}{{ person.display_name }}{% endblock %}
+{% block crumb %}Participant profile{% endblock %}
+{% block content %}
+<section class="profile-banner">
+    <div class="profile-identity">
+        <span class="user-avatar lg" aria-hidden="true">{{ person.display_name|first|upper }}</span>
         <div>
-            <h3>Counsellor ↔ Participant WhatsApp Chat</h3>
-            <p>Send a direct message from this dashboard to {{ person.display_name }}'s WhatsApp. While live counsellor chat is active, the automated AI chatbot pauses so you can converse directly.</p>
-        </div>
-        <div>
-            {% if person.flow_state == 'counsellor_chat' %}
-            <span class="badge high">LIVE COUNSELLOR CHAT ACTIVE (AI BOT PAUSED)</span>
-            {% else %}
-            <span class="badge low">AUTOMATED AI ASSISTANT ACTIVE</span>
-            {% endif %}
+            <div class="eyebrow">{{ person.code }}</div>
+            <h1>{{ person.display_name }}</h1>
+            <div class="meta-pills">
+                <span class="meta-pill"><strong>Area:</strong> {{ person.area|default:'Not set' }}</span>
+                {% if person.age %}
+                <span class="meta-pill"><strong>Age:</strong> {{ person.age }}</span>
+                {% endif %}
+                <span class="meta-pill"><strong>Language:</strong> {{ person.get_preferred_language_display }}</span>
+                <span class="meta-pill"><strong>Counsellor:</strong> {{ person.counsellor.get_full_name|default:person.counsellor.username|default:'Unassigned' }}</span>
+                {% if person.is_simulated %}
+                <span class="badge">Demo</span>
+                {% else %}
+                <span class="badge low">WhatsApp connected</span>
+                {% endif %}
+                {% if latest_checkin %}
+                <span class="badge {% if latest_checkin.status == 'completed' %}low{% elif latest_checkin.status == 'pending' %}medium{% else %}high{% endif %}">
+                    Check-in: {{ latest_checkin.get_status_display }}
+                </span>
+                {% endif %}
+            </div>
+
+            <form method="post" action="{% url 'participant_detail' person.pk %}" class="inline-form" style="margin-top:10px;">
+                {% csrf_token %}
+                <label for="area-select" style="font-size:12px;font-weight:600;color:var(--text-secondary);">Area:</label>
+                <select name="area" id="area-select" style="padding:4px 9px;font-size:12px;">
+                    <option value="" {% if not person.area %}selected{% endif %}>— Not set —</option>
+                    <option value="Kibera" {% if person.area == 'Kibera' %}selected{% endif %}>Kibera</option>
+                    <option value="Mathare" {% if person.area == 'Mathare' %}selected{% endif %}>Mathare</option>
+                    <option value="Mukuru" {% if person.area == 'Mukuru' %}selected{% endif %}>Mukuru</option>
+                    <option value="Kawangware" {% if person.area == 'Kawangware' %}selected{% endif %}>Kawangware</option>
+                    <option value="Korogocho" {% if person.area == 'Korogocho' %}selected{% endif %}>Korogocho</option>
+                </select>
+                <button type="submit" class="button compact">Save</button>
+            </form>
         </div>
     </div>
-    <form method="post" action="{% url 'send_counsellor_message' person.pk %}" style="display:flex;flex-direction:column;gap:10px;margin-top:10px;">
+
+    <div class="action-row">
+        <button type="button" class="button primary js-open-wa" id="open-wa-drawer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+            WhatsApp Chat{% if person.flow_state == 'counsellor_chat' %} · Live{% endif %}
+        </button>
+        <a class="button light" href="{% url 'book_session' person.pk %}">Schedule session +</a>
+    </div>
+</section>
+
+{% for alert in alerts %}
+{% if alert.status == 'open' %}
+<div class="alert-bar" role="region" aria-label="Open alert">
+    <div class="alert-bar-left">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span><strong>Open alert:</strong> {{ alert.reason }} · {{ alert.created_at|date:'d M, H:i' }}</span>
+    </div>
+    <a class="button danger compact" href="{% url 'alerts' %}">Review →</a>
+</div>
+{% endif %}
+{% endfor %}
+
+<div class="two-col profile-grid">
+    <section class="panel">
+        <div class="panel-head">
+            <h3>Mood trend (1–5)</h3>
+            {% if moods %}
+            <span class="badge {% if moods.0.score <= 2 %}high{% elif moods.0.score == 3 %}medium{% else %}low{% endif %}">
+                Latest: {{ moods.0.score }} / 5
+            </span>
+            {% endif %}
+        </div>
+        <div class="chart-wrap">
+            <canvas id="mood-chart" role="img" aria-label="Mood history chart"></canvas>
+            <div id="chart-empty" class="empty" hidden>No mood entries recorded yet.</div>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="card-tabs" role="tablist" aria-label="Participant records">
+            <button type="button" class="card-tab-btn active" role="tab" aria-selected="true" data-target="tab-checkins">
+                Check-ins <span class="badge">{{ moods|length }}</span>
+            </button>
+            <button type="button" class="card-tab-btn" role="tab" aria-selected="false" data-target="tab-alerts">
+                Alerts <span class="badge {% if alerts and alerts.0.status == 'open' %}high{% endif %}">{{ alerts|length }}</span>
+            </button>
+            <button type="button" class="card-tab-btn" role="tab" aria-selected="false" data-target="tab-sessions">
+                Sessions <span class="badge">{{ sessions|length }}</span>
+            </button>
+        </div>
+
+        <div id="tab-checkins" class="tab-pane">
+            {% for entry in moods %}
+            <div class="entry" {% if forloop.first %}style="border-top:0;"{% endif %}>
+                <div class="entry-header">
+                    <strong>{{ entry.recorded_at|date:'d M Y, H:i' }}</strong>
+                    <span class="badge {% if entry.score <= 2 %}high{% elif entry.score == 3 %}medium{% else %}low{% endif %}">Score {{ entry.score }} / 5</span>
+                </div>
+                {% if entry.note %}
+                <p>{{ entry.note }}</p>
+                {% endif %}
+                {% if entry.sentiment_label %}
+                <div class="entry-meta">
+                    <span class="badge {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% endif %}">
+                        {{ entry.sentiment_label|title }}
+                    </span>
+                    <span class="conf-wrap">
+                        <span class="conf-bar">
+                            <span class="conf-fill {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% endif %}" style="width: {% widthratio entry.sentiment_score 1 100 %}%;"></span>
+                        </span>
+                        {{ entry.sentiment_score|floatformat:2 }}
+                    </span>
+                </div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <div class="empty">No check-ins recorded yet.</div>
+            {% endfor %}
+        </div>
+
+        <div id="tab-alerts" class="tab-pane" hidden>
+            {% for alert in alerts %}
+            <div class="list-row" {% if forloop.first %}style="border-top:0;"{% endif %}>
+                <div class="row-text">
+                    <strong>{{ alert.reason }}</strong>
+                    {% if alert.matched_terms %}<small>Matched: {{ alert.matched_terms|join:", " }}</small>{% endif %}
+                    <small>{{ alert.created_at|date:'d M Y, H:i' }}</small>
+                </div>
+                <span class="badge {% if alert.status == 'open' %}high{% else %}low{% endif %}">{{ alert.get_status_display }}</span>
+            </div>
+            {% empty %}
+            <div class="empty">No alerts recorded.</div>
+            {% endfor %}
+        </div>
+
+        <div id="tab-sessions" class="tab-pane" hidden>
+            {% for session in sessions %}
+            <div class="list-row" {% if forloop.first %}style="border-top:0;"{% endif %}>
+                <div class="row-text">
+                    <strong>{{ session.starts_at|date:'D, d M Y · H:i' }} EAT</strong>
+                    <small>{{ session.counsellor.get_full_name|default:session.counsellor.username }}</small>
+                </div>
+                <span class="badge {% if session.status == 'completed' %}low{% elif session.status == 'scheduled' %}medium{% endif %}">{{ session.get_status_display }}</span>
+            </div>
+            {% empty %}
+            <div class="empty">No sessions scheduled yet.</div>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+
+<!-- Half-Screen Slide-Over WhatsApp Chat Interface -->
+<div class="drawer-backdrop" id="wa-backdrop" aria-hidden="true"></div>
+
+<aside class="wa-drawer" id="counsellor-chat" aria-label="Counsellor WhatsApp Chat">
+    <div class="wa-drawer-head">
+        <div class="wa-drawer-user">
+            <span class="avatar" aria-hidden="true">{{ person.display_name|first|upper }}</span>
+            <div>
+                <strong>{{ person.display_name }}</strong>
+                <small>
+                    {% if person.flow_state == 'counsellor_chat' %}
+                    Live counsellor chat · Automated assistant paused
+                    {% elif person.wa_id and not person.is_simulated %}
+                    WhatsApp connected · Assistant active
+                    {% else %}
+                    Local simulator · Assistant active
+                    {% endif %}
+                </small>
+            </div>
+        </div>
+        <button type="button" class="wa-close-btn" id="close-wa-drawer" aria-label="Close chat" title="Close (Esc)">✕</button>
+    </div>
+
+    <form method="post" action="{% url 'send_counsellor_message' person.pk %}" class="wa-drawer-toolbar js-wa-action-form">
         {% csrf_token %}
-        <label for="counsellor-msg-input" style="font-weight:600;font-size:13px;">Message to {{ person.display_name }} ({% if person.wa_id %}WhatsApp: {{ person.wa_id }}{% else %}Local simulator thread{% endif %}):</label>
-        <textarea id="counsellor-msg-input" name="message" rows="3" maxlength="2000" placeholder="Write your message or follow-up to {{ person.display_name }} here..." style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line, #d8dedc);font-family:inherit;font-size:14px;"></textarea>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <button type="submit" name="action" value="send" class="button primary">Send to Participant's WhatsApp</button>
-            <button type="submit" name="action" value="send_weekly_checkin" class="button light" formnovalidate>Send Weekly Check-In Prompt</button>
+        <span>Actions:</span>
+        <div class="action-row">
+            <button type="submit" name="action" value="send_weekly_checkin" class="button compact light" formnovalidate>
+                Send Check-In Prompt
+            </button>
             {% if person.flow_state == 'counsellor_chat' %}
-            <button type="submit" name="action" value="end_chat" class="button light" formnovalidate>End Counsellor Chat &amp; Resume AI Assistant</button>
+            <button type="submit" name="action" value="end_chat" class="button compact white" formnovalidate>
+                End Chat &amp; Resume Bot
+            </button>
             {% endif %}
         </div>
     </form>
-</section>
-<section class="panel"><div class="panel-head"><div><h3>Recent participant messages</h3><p>Visible to assigned care staff · reply sources distinguish models, counsellor outreach, and scripted support</p></div></div>{% for entry in chat_entries %}<div class="entry"><strong>{{ entry.received_at|date:'d M Y, H:i' }}</strong><p>{{ entry.body }}</p>{% if entry.reply %}<small>MindBridge / Counsellor: {{ entry.reply }}</small>{% elif entry.reply_source == 'awaiting_counsellor' %}<small style="color:#b45309;font-weight:600;">Awaiting your counsellor reply above ↑</small>{% endif %}{% if entry.reply_source %}<small class="block">Reply source: {{ entry.reply_source }}</small>{% else %}<small class="block">Reply source: not recorded for this older message</small>{% endif %}{% if entry.sentiment_label %}<small class="block">Sentiment: {{ entry.sentiment_label }} · confidence {{ entry.sentiment_score|floatformat:2 }}</small><small class="block">{% if entry.sentiment_risk_eligible %}Included in risk checks{% else %}Baseline result · excluded from risk checks{% endif %}</small><small class="block">{{ entry.sentiment_source }}</small>{% endif %}</div>{% empty %}<div class="empty">No messages received.</div>{% endfor %}</section>{% endblock %}
+
+    <div class="wa-thread" id="wa-thread">
+        {% for entry in chat_entries reversed %}
+        <div class="wa-msg-group">
+            {% if entry.body|slice:":1" == "[" %}
+            <div style="align-self:center;background:rgba(255,255,255,0.78);border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:11px;color:var(--text-muted);">
+                {{ entry.body }} · {{ entry.received_at|date:'d M, H:i' }}
+            </div>
+            {% else %}
+            <div class="wa-bubble incoming">{{ entry.body }}<div class="wa-bubble-foot">
+                    <span>{{ entry.received_at|date:'d M, H:i' }}</span>
+                    {% if entry.sentiment_label %}
+                    <span class="badge {% if entry.sentiment_label == 'negative' %}high{% elif entry.sentiment_label == 'positive' %}low{% endif %}" style="padding:1px 7px;font-size:10px;">
+                        {{ entry.sentiment_label|title }} ({{ entry.sentiment_score|floatformat:2 }})
+                    </span>
+                    {% if entry.sentiment_source %}<span>· {{ entry.sentiment_source }}</span>{% endif %}
+                    {% endif %}
+                </div></div>
+            {% endif %}
+
+            {% if entry.reply %}
+            <div class="wa-bubble outgoing">{{ entry.reply }}<div class="wa-bubble-foot">
+                    <span>{{ entry.received_at|date:'H:i' }}</span>
+                    {% if entry.reply_source %}<span>· {{ entry.reply_source }}</span>{% endif %}
+                </div></div>
+            {% elif entry.reply_source == 'awaiting_counsellor' %}
+            <div style="align-self:flex-start;">
+                <span class="awaiting-note">Waiting for your reply below</span>
+            </div>
+            {% endif %}
+        </div>
+        {% empty %}
+        <div class="empty" style="background:rgba(255,255,255,0.75);border-radius:14px;margin:auto 0;">
+            No messages yet. Write a message below to chat with {{ person.display_name }}.
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="wa-compose">
+        <form id="counsellor-chat-form" method="post" action="{% url 'send_counsellor_message' person.pk %}" class="js-wa-action-form">
+            {% csrf_token %}
+            <label class="sr-only" for="counsellor-msg-input">Message to {{ person.display_name }}</label>
+            <div class="wa-compose-row">
+                <textarea id="counsellor-msg-input" name="message" rows="2" maxlength="2000" placeholder="Message {{ person.display_name }}..."></textarea>
+                <button type="submit" name="action" value="send" id="send-wa-btn" class="wa-send-circle" title="Send" aria-label="Send">➤</button>
+            </div>
+        </form>
+    </div>
+</aside>
+
+{{ chart_labels|json_script:'chart-labels' }}
+{{ chart_scores|json_script:'chart-scores' }}
+<script>
+const tabButtons = document.querySelectorAll('.card-tab-btn');
+const tabPanes = document.querySelectorAll('.tab-pane');
+tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+        tabButtons.forEach(b => {
+            b.classList.remove('active');
+            b.setAttribute('aria-selected', 'false');
+        });
+        tabPanes.forEach(p => { p.hidden = true; });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        const target = document.getElementById(btn.dataset.target);
+        if (target) target.hidden = false;
+    });
+});
+
+const waDrawer = document.getElementById('counsellor-chat');
+const waBackdrop = document.getElementById('wa-backdrop');
+const waThread = document.getElementById('wa-thread');
+const waInput = document.getElementById('counsellor-msg-input');
+const storageKey = 'mb_open_wa_drawer_{{ person.pk }}';
+
+function openWaDrawer(focusInput) {
+    if (!waDrawer) return;
+    waDrawer.classList.add('open');
+    waBackdrop.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    if (waThread) waThread.scrollTop = waThread.scrollHeight;
+    if (focusInput && waInput) setTimeout(() => waInput.focus(), 160);
+}
+
+function closeWaDrawer() {
+    if (!waDrawer) return;
+    waDrawer.classList.remove('open');
+    waBackdrop.classList.remove('open');
+    document.body.style.overflow = '';
+    if (window.location.hash === '#counsellor-chat') {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+}
+
+document.querySelectorAll('.js-open-wa').forEach(btn => btn.addEventListener('click', () => openWaDrawer(true)));
+document.getElementById('close-wa-drawer')?.addEventListener('click', closeWaDrawer);
+waBackdrop?.addEventListener('click', closeWaDrawer);
+document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && waDrawer?.classList.contains('open')) closeWaDrawer();
+});
+
+document.querySelectorAll('.js-wa-action-form').forEach(form => {
+    form.addEventListener('submit', () => {
+        try { sessionStorage.setItem(storageKey, '1'); } catch (e) {}
+    });
+});
+
+if (window.location.hash === '#counsellor-chat') {
+    openWaDrawer(true);
+} else {
+    try {
+        if (sessionStorage.getItem(storageKey) === '1') {
+            sessionStorage.removeItem(storageKey);
+            openWaDrawer(true);
+        }
+    } catch (e) {}
+}
+
+const chatForm = document.getElementById('counsellor-chat-form');
+if (waInput && chatForm) {
+    waInput.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+            ev.preventDefault();
+            if (waInput.value.trim()) {
+                try { sessionStorage.setItem(storageKey, '1'); } catch (e) {}
+                document.getElementById('send-wa-btn')?.click();
+            }
+        }
+    });
+}
+
+function safeParse(id) {
+    try {
+        let v = JSON.parse(document.getElementById(id).textContent);
+        if (typeof v === 'string') v = JSON.parse(v);
+        return Array.isArray(v) ? v : [];
+    } catch (e) {
+        return [];
+    }
+}
+const labels = safeParse('chart-labels');
+const scores = safeParse('chart-scores');
+const canvas = document.getElementById('mood-chart');
+if (!scores.length) {
+    canvas.hidden = true;
+    document.getElementById('chart-empty').hidden = false;
+} else {
+    const c = canvas.getContext('2d');
+    function drawSmoothLine(pts) {
+        if (pts.length === 1) {
+            c.moveTo(pts[0].x, pts[0].y);
+            return;
+        }
+        c.moveTo(pts[0].x, pts[0].y);
+        for (let i = 0; i < pts.length - 1; i++) {
+            const xc = (pts[i].x + pts[i + 1].x) / 2;
+            const yc = (pts[i].y + pts[i + 1].y) / 2;
+            c.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+        }
+        const last = pts[pts.length - 1];
+        c.lineTo(last.x, last.y);
+    }
+
+    function draw() {
+        const w = Math.max(240, canvas.parentElement.clientWidth - 40);
+        const h = 230;
+        const d = window.devicePixelRatio || 1;
+        canvas.width = w * d;
+        canvas.height = h * d;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        c.setTransform(d, 0, 0, d, 0, 0);
+        c.clearRect(0, 0, w, h);
+
+        const padL = 34, padR = 16, padT = 18, padB = 32;
+        const plotW = Math.max(1, w - padL - padR);
+        const plotH = h - padT - padB;
+        const x = i => scores.length === 1 ? padL + plotW / 2 : padL + i * (plotW / (scores.length - 1));
+        const y = v => padT + plotH - ((v - 1) / 4) * plotH;
+        const pts = scores.map((v, i) => ({ x: x(i), y: y(v), v }));
+
+        c.font = "600 11px 'Plus Jakarta Sans', sans-serif";
+        for (let n = 1; n <= 5; n++) {
+            c.beginPath();
+            c.strokeStyle = n <= 2 ? '#F4DAD4' : '#E8E5DC';
+            c.lineWidth = 1;
+            if (n <= 2) c.setLineDash([4, 4]); else c.setLineDash([]);
+            c.moveTo(padL, y(n));
+            c.lineTo(w - padR, y(n));
+            c.stroke();
+            c.setLineDash([]);
+            c.fillStyle = n <= 2 ? '#BE3A26' : '#6E7C77';
+            c.fillText(String(n), 12, y(n) + 4);
+        }
+
+        if (pts.length > 1) {
+            const grad = c.createLinearGradient(0, padT, 0, padT + plotH);
+            grad.addColorStop(0, 'rgba(27, 99, 84, 0.18)');
+            grad.addColorStop(1, 'rgba(27, 99, 84, 0.01)');
+            c.beginPath();
+            drawSmoothLine(pts);
+            c.lineTo(pts[pts.length - 1].x, padT + plotH);
+            c.lineTo(pts[0].x, padT + plotH);
+            c.closePath();
+            c.fillStyle = grad;
+            c.fill();
+        }
+
+        c.strokeStyle = '#1B6354';
+        c.lineWidth = 2.6;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        drawSmoothLine(pts);
+        c.stroke();
+
+        const step = Math.max(1, Math.ceil(pts.length / 7));
+        pts.forEach((pt, i) => {
+            c.beginPath();
+            c.arc(pt.x, pt.y, 4.8, 0, Math.PI * 2);
+            c.fillStyle = pt.v <= 2 ? '#D6452F' : '#1B6354';
+            c.fill();
+            c.lineWidth = 2;
+            c.strokeStyle = '#FFFFFF';
+            c.stroke();
+
+            if (i % step === 0 || i === pts.length - 1) {
+                c.fillStyle = '#6E7C77';
+                const lbl = labels[i] || '';
+                c.fillText(lbl, Math.min(w - padR - 34, Math.max(padL - 8, pt.x - 16)), h - 9);
+            }
+        });
+    }
+    draw();
+    window.addEventListener('resize', draw);
+}
+</script>
+{% endblock %}

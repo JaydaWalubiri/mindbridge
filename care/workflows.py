@@ -50,8 +50,7 @@ def create_alert(person, priority, reason, source):
         evidence = person.risk_evidence.filter(layer="keyword", reason__startswith="Matched phrase: ",
             recorded_at__gte=timezone.now()-timedelta(days=7)).order_by("-recorded_at")
         terms = list(dict.fromkeys(item.reason.removeprefix("Matched phrase: ") for item in evidence))
-    existing = person.alerts.filter(status="open", reason=reason,
-                                    created_at__gte=timezone.now()-timedelta(days=1)).first()
+    existing = person.alerts.filter(status="open", reason=reason).first()
     if existing:
         updated = list(dict.fromkeys([*existing.matched_terms, *terms]))
         if updated != existing.matched_terms:
