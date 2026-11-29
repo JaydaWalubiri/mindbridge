@@ -20,4 +20,57 @@
 </nav><div class="sidebar-bottom"><div class="avatar">{{ user.username|first|upper }}</div><div><strong>{{ user.get_full_name|default:user.username }}</strong><small>{% if user.is_staff %}Administrator{% else %}Counsellor{% endif %}</small></div></div></aside>
 <div class="main-wrap"><header class="topbar"><span class="topbar-title">{% if user.is_staff %}Administration{% else %}Counsellor portal{% endif %} <span class="topbar-sep">/</span> {% block crumb %}Overview{% endblock %}</span><div class="top-actions"><span class="private-pill">● Private workspace</span><form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="text-button" type="submit">Sign out</button></form></div></header>
 <main class="content">{% if messages %}{% for message in messages %}<div class="notice" role="status">{{ message }}</div>{% endfor %}{% endif %}{% block content %}{% endblock %}</main></div></div>
+{% if user.is_authenticated and not user.is_staff %}
+<div id="alert-banner" role="alert" hidden style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#b91c1c;color:#fff;padding:12px 20px;font-weight:600;display:none;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,.3);">
+<span id="alert-banner-text"></span>
+<span><a href="{% url 'alerts' %}" style="color:#fff;text-decoration:underline;margin-right:16px;">Review alerts</a><button id="alert-sound-btn" type="button" style="background:#fff;color:#b91c1c;border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;">Enable alert sound</button></span>
+</div>
+<script>
+(function(){
+  var POLL_URL = "{% url 'alerts_poll' %}", KEY = 'mb_last_high_alert_id';
+  var banner = document.getElementById('alert-banner'), text = document.getElementById('alert-banner-text'), soundBtn = document.getElementById('alert-sound-btn');
+  var audioCtx = null, soundOn = localStorage.getItem('mb_alert_sound') === '1', baseTitle = document.title, flashTimer = null;
+  function chime(){
+    if(!soundOn) return;
+    try{
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [880, 660, 880].forEach(function(freq, i){
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+        var t = audioCtx.currentTime + i * 0.25;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.start(t); o.stop(t + 0.25);
+      });
+    }catch(e){}
+  }
+  function syncBtn(){ soundBtn.textContent = soundOn ? 'Alert sound on' : 'Enable alert sound'; }
+  soundBtn.addEventListener('click', function(){
+    soundOn = !soundOn; localStorage.setItem('mb_alert_sound', soundOn ? '1' : '0');
+    if(soundOn){ audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); chime(); }
+    syncBtn();
+  });
+  syncBtn();
+  function flashTitle(msg){
+    if(flashTimer) clearInterval(flashTimer);
+    var on = false;
+    flashTimer = setInterval(function(){ document.title = (on = !on) ? msg : baseTitle; }, 1000);
+  }
+  function check(){
+    fetch(POLL_URL, {credentials:'same-origin'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      if(!d) return;
+      if(d.high_open > 0){
+        text.textContent = '\u26A0 ' + d.high_open + ' high-priority alert' + (d.high_open > 1 ? 's' : '') + ' need review' + (d.latest_high_participant ? ' \u2014 latest: ' + d.latest_high_participant + ' (' + d.latest_high_reason + ')' : '');
+        banner.hidden = false; banner.style.display = 'flex';
+        var last = parseInt(localStorage.getItem(KEY) || '0', 10);
+        if(d.latest_high_id > last){ chime(); flashTitle('\u26A0 NEW ALERT'); localStorage.setItem(KEY, String(d.latest_high_id)); }
+      } else {
+        banner.hidden = true; banner.style.display = 'none';
+        if(flashTimer){ clearInterval(flashTimer); flashTimer = null; document.title = baseTitle; }
+      }
+    }).catch(function(){});
+  }
+  check(); setInterval(check, 15000);
+})();
+</script>
+{% endif %}
 </body></html>
