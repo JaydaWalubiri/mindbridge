@@ -517,7 +517,13 @@ def green_api_webhook(request):
             status="sent",
             sent_at=timezone.now(),
         )
-        sent_provider_id = send_green_api_message(chat_id, reply_text)
+        if "\n\n*" in reply_text and incoming.reply_source == "scripted_safety":
+            part1, part2 = reply_text.split("\n\n*", 1)
+            first_id = send_green_api_message(chat_id, part1.strip())
+            second_id = send_green_api_message(chat_id, "*" + part2.strip())
+            sent_provider_id = second_id or first_id
+        else:
+            sent_provider_id = send_green_api_message(chat_id, reply_text)
         if sent_provider_id:
             OutboundMessage.objects.filter(
                 participant=person,

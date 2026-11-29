@@ -133,6 +133,11 @@
 
         function add(message, side) {
             if (!message) return null;
+            if (side === 'received' && message.includes('\n\n*')) {
+                const parts = message.split('\n\n*');
+                add(parts[0].trim(), 'received');
+                return add('*' + parts.slice(1).join('\n\n*').trim(), 'received');
+            }
             const node = document.createElement('div');
             node.className = 'bubble ' + side;
             node.textContent = message;

@@ -287,7 +287,13 @@ def deliver_due(limit=50):
 
                     if not to_wa or not text_body:
                         continue
-                    provider_id = send_green_api_message(to_wa, text_body)
+                    if "\n\n*" in text_body and ("999" in text_body or "112" in text_body):
+                        p1, p2 = text_body.split("\n\n*", 1)
+                        first_id = send_green_api_message(to_wa, p1.strip())
+                        second_id = send_green_api_message(to_wa, "*" + p2.strip())
+                        provider_id = second_id or first_id
+                    else:
+                        provider_id = send_green_api_message(to_wa, text_body)
                     if not provider_id:
                         raise ValueError("Green API did not return a message ID")
                 except (OSError, ValueError, RuntimeError) as error:
@@ -545,8 +551,6 @@ def process_message(participant, body, external_id):
             _wants_counsellor_booking(participant, command, text)
             or (participant.flow_state == "booking" and command.isdigit())
         )
-        if not response_kind and active_safety and participant.consented and not is_booking_step:
-            response_kind = "urgent"
         early_signal = None
         if command in ("delete my data", "delete data"):
             participant.deletion_requested_at = participant.deletion_requested_at or timezone.now()
@@ -592,12 +596,18 @@ def process_message(participant, body, external_id):
             reply = scripted_reply(response_kind, response_language)
             reply_source = "scripted_safety"
             if participant.consented:
+                if participant.flow_state == "note":
+                    latest_mood = participant.moods.order_by("-recorded_at").first()
+                    if latest_mood and not latest_mood.note:
+                        latest_mood.note = text
+                        latest_mood.save(update_fields=["note"])
+                    participant.flow_state = "menu"
                 early_signal = (active_safety.priority, active_safety.reason,
                     active_safety.trigger_source) if active_safety else assess(participant, text) or (
                     "high", "Explicit safety concern", "response safety override")
                 priority, reason, source = early_signal
                 create_alert(participant, priority, reason, source)
-            buttons = (("request_session", "Counsellor"),) if participant.onboarding_complete else ()
+            buttons = ()
         elif not participant.consented:
             if participant.flow_state == "age_ineligible":
                 reply = ("Registration is locked for this session because the date of birth provided "
@@ -832,8 +842,7 @@ def process_message(participant, body, external_id):
                 reply_source = getattr(generated_reply, "source",
                     "unknown_model_source" if generated_reply else "scripted_fallback")
             # Context-sensitive buttons: keep normal conversation human-like without repetitive menu footers.
-            # Only show the Counsellor action button on immediate crisis or after at least one conversational exchange exploring the issue.
-            if is_early_crisis or (len(history) >= 1 and (early_signal or re.search(r"\b(?:counsellor|counselor|mshauri)\b", reply, re.I))):
+            if not is_early_crisis and (len(history) >= 1 and (early_signal or re.search(r"\b(?:counsellor|counselor|mshauri)\b", reply, re.I))):
                 buttons = (("request_session", "Counsellor"),)
             else:
                 buttons = ()
@@ -858,7 +867,7 @@ def process_message(participant, body, external_id):
                     reply = scripted_reply(response_kind if response_kind in ("urgent", "friend_risk")
                                            else "urgent", response_language)
                 reply_source = "scripted_safety"
-                buttons = (("request_session", "Counsellor"),)
+                buttons = ()
         incoming.reply = reply
         incoming.reply_source = reply_source
         incoming.save(update_fields=["reply", "reply_source", "sentiment_label", "sentiment_score",
