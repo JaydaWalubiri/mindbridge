@@ -16,9 +16,9 @@ from .response_policy import normalise, route, scripted_reply, select_language
 CONSENT = ("Welcome to MindBridge! Karibu — I'm here to listen, check in on how you're doing, and connect you with a caring counsellor whenever you need one. "
            "To help us support you, is it okay if we save your check-ins for your counsellor? Reply 'I agree' to get started, or 'Not now'.")
 WELCOME = ("Sema! How are you feeling today? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa. "
-           "I'm always here if you want to talk or connect with a counsellor.")
+           "You can also type 'Counsellor' or 'Book session' anytime to schedule a free session.")
 AFTER_MOOD = ("Thank you for checking in. Would you like to share more about how things have been going? "
-              "Just write to me — I am here to listen and assist where I can.")
+              "Just write to me — I am here to listen and assist where I can, or type 'Counsellor' anytime if you'd like to book a session.")
 SUPPORT = ("Thanks for reaching out — I've shared this with your counsellor so they can check in on you too. "
            "If you are in immediate danger right now, please reach out to a trusted adult or call Kenya emergency services on 999 or 112.")
 
@@ -353,16 +353,32 @@ def risk_signals(participant, text=""):
 def _wants_counsellor_booking(participant, command_text, raw_text):
     """Detect explicit or conversational requests to book/speak with a counsellor."""
     cmd = (command_text or "").strip().casefold()
-    if cmd in ("counsellor", "counselor", "talk to a counsellor", "talk to counsellor", "session", "book counsellor", "mshauri"):
+    if cmd in (
+        "counsellor", "counselor", "talk to a counsellor", "talk to counsellor",
+        "session", "book", "book session", "book a session", "book counsellor",
+        "book counselor", "book appointment", "book meeting", "appointment",
+        "meeting", "mshauri", "nataka mshauri", "nahitaji mshauri", "nataka kubook",
+    ):
         return True
     val = normalise(raw_text or "")
     # Do not trigger booking slots when someone is expressing worry about not having money to pay a counsellor
     if re.search(r"\b(?:sina\s+pesa|no\s+money|can't\s+afford|cannot\s+afford|kulipa|pay)\b", val):
         return False
     if re.search(
-        r"\b(?:book|schedule|niunganishe|nikuunganishe|unganisha|nataka\s+(?:kuongea|kuzungumza|kubonga)\s+na|"
-        r"ningependa\s+(?:kuongea|kuzungumza)\s+na|want\s+to\s+(?:talk|speak|book|see)|"
-        r"can\s+i\s+(?:talk|speak|book|see)|nipee|naomba)\b.{0,30}\b(?:counsellor|counselor|mshauri|session|appointment)\b",
+        r"\b(?:book|bookia|nibookie|schedule|panga|niunganishe|nikuunganishe|unganisha|"
+        r"nataka\s+(?:kuongea|kuzungumza|kubonga|kuonana)\s+na|"
+        r"ningependa\s+(?:kuongea|kuzungumza|kubonga|kuonana)\s+na|"
+        r"naomba\s+(?:kuongea|kuzungumza|kubonga|kuonana)\s+na|"
+        r"(?:i\s+)?(?:want|need|would\s+like)\s+(?:to\s+)?(?:talk|speak|book|see|meet|connect)|"
+        r"can\s+i\s+(?:talk|speak|book|see|meet)|nipee|naomba|nahitaji|nataka)\b.{0,35}\b"
+        r"(?:counsellor|counselor|mshauri|session|appointment|meeting|kikao|someone\s+to\s+talk\s+to|human|professional)\b",
+        val,
+    ):
+        return True
+    if re.search(
+        r"\b(?:book\s+(?:a\s+)?(?:session|appointment|meeting|slot|time)|"
+        r"nataka\s+kubook|nibookie\s+session|panga\s+(?:session|meeting|kikao)|"
+        r"talk\s+to\s+(?:a\s+)?(?:counsellor|counselor|mshauri|human))\b",
         val,
     ):
         return True
@@ -372,7 +388,7 @@ def _wants_counsellor_booking(participant, command_text, raw_text):
         val,
     ):
         last_msg = participant.inbound_messages.exclude(reply="").order_by("-received_at").first()
-        if last_msg and re.search(r"\b(?:counsellor|counselor|mshauri|session)\b", last_msg.reply or "", re.I):
+        if last_msg and re.search(r"\b(?:counsellor|counselor|mshauri|session|appointment|available\s+times)\b", last_msg.reply or "", re.I):
             return True
     return False
 
@@ -639,6 +655,18 @@ def process_message(participant, body, external_id):
             else:
                 participant.flow_state = "nickname"
                 reply = "Let's finish setting up your profile — what nickname would you like me to call you?"
+        elif command in ("help", "menu", "options", "commands"):
+            from .workflows import counsellor_display_name
+            c_name = counsellor_display_name(participant)
+            c_part = f" with Counsellor {c_name}" if c_name else ""
+            reply = (
+                "Here is how we can chat anytime:\n"
+                "- Reply with a number (1 to 5) to log your mood\n"
+                "- Write freely about anything on your mind and I'll listen and help\n"
+                f"- Type 'Book session' or 'Counsellor' to schedule a free session{c_part}\n"
+                "- Type 'Who is my counsellor', 'Privacy', or 'Pause' anytime"
+            )
+            buttons = (("checkin", "Check in"), ("request_session", "Book Counsellor"))
         elif command in ("who is my counsellor", "who is my counselor", "my counsellor", "my counselor", "counsellor wangu", "mshauri wangu"):
             from .workflows import counsellor_display_name
             assign_counsellor(participant)
@@ -696,7 +724,11 @@ def process_message(participant, body, external_id):
                 participant.flow_state = "mood"
                 participant.save(update_fields=["area"])
                 c_name = counsellor_display_name(participant)
-                c_intro = f" You've been paired with Counsellor {c_name}, who is here to support you whenever you need someone to talk to." if c_name else ""
+                c_intro = (
+                    f" You've been paired with Counsellor {c_name}, who is here to support you "
+                    "(you can type 'Book session' or 'Counsellor' anytime to schedule a meeting with them)."
+                    if c_name else ""
+                )
                 reply = f"Noted, {participant.area}!{c_intro} Let's do your first check-in.\n\n{WELCOME}"
                 buttons = (("mood_1", "1 😔"), ("mood_2", "2 😕"), ("mood_3", "3 😐"), ("mood_4", "4 🙂"), ("mood_5", "5 😃"))
         elif participant.flow_state == "mood" and command in ("area_kibera", "kibera", "area_mathare", "mathare", "area_kawangware", "kawangware", "area_mukuru", "mukuru", "area_korogocho", "korogocho", "area_other", "other"):
