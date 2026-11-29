@@ -23,7 +23,7 @@
         <textarea id="counsellor-msg-input" name="message" rows="3" maxlength="2000" placeholder="Write your message or follow-up to {{ person.display_name }} here..." style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line, #d8dedc);font-family:inherit;font-size:14px;"></textarea>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <button type="submit" name="action" value="send" class="button primary">Send to Participant's WhatsApp</button>
-            <button type="submit" name="action" value="send_weekly_checkin" class="button light" formnovalidate>Send Weekly Check-In Prompt (1–5)</button>
+            <button type="submit" name="action" value="send_weekly_checkin" class="button light" formnovalidate>Send Weekly Check-In Prompt</button>
             {% if person.flow_state == 'counsellor_chat' %}
             <button type="submit" name="action" value="end_chat" class="button light" formnovalidate>End Counsellor Chat &amp; Resume AI Assistant</button>
             {% endif %}
