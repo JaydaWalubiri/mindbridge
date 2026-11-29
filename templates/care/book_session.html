@@ -1,1 +1,246 @@
-{% extends 'care/base.html' %}{% block title %}Schedule session{% endblock %}{% block crumb %}Schedule session{% endblock %}{% block content %}<div class="page-heading"><div><div class="eyebrow">NEW APPOINTMENT</div><h1>Schedule a session</h1><p>For {{ person.display_name }} · {{ person.code }}</p></div></div><section class="panel form-panel"><form method="post">{% csrf_token %}{{ form.non_field_errors }}<label for="id_starts_at_0">Date</label>{{ form.starts_at.0 }}<label for="id_starts_at_1">Time (East Africa Time)</label>{{ form.starts_at.1 }}{{ form.starts_at.errors }}<div class="form-actions"><button class="button primary" type="submit">Schedule session</button><a class="button" href="{% url 'participant_detail' person.pk %}">Cancel</a></div></form><p class="muted">This saves an appointment in the dashboard. WhatsApp confirmation requires the Turn.io integration.</p></section>{% endblock %}
+{% extends 'care/base.html' %}
+{% block title %}Schedule session{% endblock %}
+{% block crumb %}Schedule session{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div>
+        <h1>Schedule session · {{ person.display_name }}</h1>
+        <p>{{ person.code }} · 30-minute appointment (EAT)</p>
+    </div>
+    <a class="button" href="{% url 'participant_detail' person.pk %}">← Back to profile</a>
+</div>
+
+<div class="schedule-split">
+    <!-- Left Column: Interactive Monthly Calendar -->
+    <div class="cal-card">
+        <div class="cal-head">
+            <span class="cal-month-label" id="cal-month-label">Calendar</span>
+            <div class="cal-nav">
+                <button type="button" id="cal-prev" aria-label="Previous month">‹</button>
+                <button type="button" id="cal-today">Today</button>
+                <button type="button" id="cal-next" aria-label="Next month">›</button>
+            </div>
+        </div>
+        <div class="cal-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div class="cal-grid" id="cal-grid" role="grid" aria-label="Select session date"></div>
+        <div class="cal-legend">
+            <span><i class="cal-dot"></i> Published slot</span>
+            <span><i class="cal-dot booked"></i> Booked</span>
+        </div>
+    </div>
+
+    <!-- Right Column: Time Slot Picker & Booking Form -->
+    <div class="slot-picker-card">
+        <form method="post">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+
+            <div class="slot-picker-head">
+                <div>
+                    <div class="eyebrow">SELECT APPOINTMENT TIME</div>
+                    <h3 id="selected-date-heading">Choose a date</h3>
+                </div>
+                <span class="badge low">Automatic WhatsApp confirmation</span>
+            </div>
+
+            <div class="slot-group">
+                <div class="slot-group-title">Morning · 08:00 – 11:30</div>
+                <div class="slot-chips" id="morning-chips"></div>
+            </div>
+
+            <div class="slot-group">
+                <div class="slot-group-title">Afternoon · 12:00 – 17:30</div>
+                <div class="slot-chips" id="afternoon-chips"></div>
+            </div>
+
+            {{ form.starts_at.errors }}
+
+            <div class="slot-confirm-bar">
+                <div class="inline-form">
+                    <label for="id_starts_at_0" style="font-size:12px;font-weight:600;color:var(--text-secondary);">Date</label>
+                    {{ form.starts_at.0 }}
+                    <label for="id_starts_at_1" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-left:4px;">Time</label>
+                    {{ form.starts_at.1 }}
+                </div>
+                <div class="action-row">
+                    <a class="button" href="{% url 'participant_detail' person.pk %}">Cancel</a>
+                    <button class="button primary" type="submit">Confirm session</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script id="counsellor-slots-json" type="application/json">
+[
+{% for slot in user.availability_slots.all %}
+    {"date": "{{ slot.starts_at|date:'Y-m-d' }}", "time": "{{ slot.starts_at|date:'H:i' }}", "booked": {% if slot.session_id %}true{% else %}false{% endif %}, "active": {% if slot.is_active %}true{% else %}false{% endif %}}{% if not forloop.last %},{% endif %}
+{% endfor %}
+]
+</script>
+
+<script>
+(function() {
+    const slots = JSON.parse(document.getElementById('counsellor-slots-json').textContent || '[]').filter(s => s.active || s.booked);
+    const dateInput = document.getElementById('id_starts_at_0');
+    const timeInput = document.getElementById('id_starts_at_1');
+    const calGrid = document.getElementById('cal-grid');
+    const calMonthLabel = document.getElementById('cal-month-label');
+    const dateHeading = document.getElementById('selected-date-heading');
+    const morningWrap = document.getElementById('morning-chips');
+    const afternoonWrap = document.getElementById('afternoon-chips');
+
+    const MORNING_TIMES = ['08:00','08:30','09:00','09:30','10:00','10:30','11:00','11:30'];
+    const AFTERNOON_TIMES = ['12:00','12:30','13:00','13:30','14:00','14:30','15:00','15:30','16:00','16:30','17:00','17:30'];
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function toYMD(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+
+    let selectedDateStr = (dateInput && dateInput.value) ? dateInput.value : toYMD(tomorrow);
+    if (dateInput && !dateInput.value) dateInput.value = selectedDateStr;
+    if (timeInput && !timeInput.value) timeInput.value = '10:00';
+
+    let parts = selectedDateStr.split('-').map(Number);
+    let viewYear = parts[0] || today.getFullYear();
+    let viewMonth = (parts[1] ? parts[1] - 1 : today.getMonth());
+
+    function formatHumanDate(ymd) {
+        const [y, m, d] = ymd.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+
+    function renderCalendar() {
+        const monthDate = new Date(viewYear, viewMonth, 1);
+        calMonthLabel.textContent = monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        calGrid.replaceChildren();
+
+        const firstDayMonIdx = (monthDate.getDay() + 6) % 7;
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+        for (let i = 0; i < firstDayMonIdx; i++) {
+            const blank = document.createElement('span');
+            blank.className = 'cal-day is-outside';
+            calGrid.appendChild(blank);
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const cellDate = new Date(viewYear, viewMonth, day);
+            const ymd = toYMD(cellDate);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cal-day';
+            if (cellDate < today) {
+                btn.classList.add('is-past');
+                btn.disabled = true;
+            }
+            if (ymd === toYMD(today)) btn.classList.add('is-today');
+            if (ymd === selectedDateStr) btn.classList.add('is-selected');
+
+            const num = document.createElement('span');
+            num.textContent = day;
+            btn.appendChild(num);
+
+            const daySlots = slots.filter(s => s.date === ymd);
+            if (daySlots.length) {
+                const dots = document.createElement('span');
+                dots.className = 'cal-dots';
+                if (daySlots.some(s => !s.booked)) {
+                    const d1 = document.createElement('i');
+                    d1.className = 'cal-dot';
+                    dots.appendChild(d1);
+                }
+                if (daySlots.some(s => s.booked)) {
+                    const d2 = document.createElement('i');
+                    d2.className = 'cal-dot booked';
+                    dots.appendChild(d2);
+                }
+                btn.appendChild(dots);
+            }
+
+            btn.addEventListener('click', () => {
+                selectedDateStr = ymd;
+                if (dateInput) dateInput.value = ymd;
+                renderCalendar();
+                renderChips();
+            });
+            calGrid.appendChild(btn);
+        }
+    }
+
+    function buildChip(timeStr, dayMap) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slot-chip';
+        const existing = dayMap.get(timeStr);
+        const currentSelected = timeInput ? timeInput.value.slice(0, 5) : '';
+
+        if (existing && existing.booked) {
+            btn.classList.add('is-booked-slot');
+            btn.disabled = true;
+            btn.innerHTML = timeStr + '<small>Booked</small>';
+        } else {
+            if (currentSelected === timeStr) {
+                btn.classList.add('is-selected');
+            } else if (existing) {
+                btn.classList.add('is-open-slot');
+            }
+            btn.innerHTML = existing ? (timeStr + '<small>Open slot</small>') : timeStr;
+            btn.addEventListener('click', () => {
+                if (timeInput) timeInput.value = timeStr;
+                renderChips();
+            });
+        }
+        return btn;
+    }
+
+    function renderChips() {
+        dateHeading.textContent = formatHumanDate(selectedDateStr);
+        const dayMap = new Map();
+        slots.filter(s => s.date === selectedDateStr).forEach(s => dayMap.set(s.time, s));
+        morningWrap.replaceChildren(...MORNING_TIMES.map(t => buildChip(t, dayMap)));
+        afternoonWrap.replaceChildren(...AFTERNOON_TIMES.map(t => buildChip(t, dayMap)));
+    }
+
+    document.getElementById('cal-prev')?.addEventListener('click', () => {
+        viewMonth--;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        renderCalendar();
+    });
+    document.getElementById('cal-next')?.addEventListener('click', () => {
+        viewMonth++;
+        if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+        renderCalendar();
+    });
+    document.getElementById('cal-today')?.addEventListener('click', () => {
+        viewYear = today.getFullYear();
+        viewMonth = today.getMonth();
+        selectedDateStr = toYMD(today);
+        if (dateInput) dateInput.value = selectedDateStr;
+        renderCalendar();
+        renderChips();
+    });
+
+    dateInput?.addEventListener('change', () => {
+        if (dateInput.value) {
+            selectedDateStr = dateInput.value;
+            const [y, m] = selectedDateStr.split('-').map(Number);
+            if (y && m) { viewYear = y; viewMonth = m - 1; }
+            renderCalendar();
+            renderChips();
+        }
+    });
+    timeInput?.addEventListener('change', renderChips);
+
+    renderCalendar();
+    renderChips();
+})();
+</script>
+{% endblock %}

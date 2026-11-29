@@ -354,7 +354,7 @@ def run_weekly_checkins(today=None, force_prompt=False):
             current += timedelta(days=7)
         from .risk import missed_checkin_signal
         signal = missed_checkin_signal(person, week)
-        if signal:
+        if signal and not person.alerts.filter(reason=signal[1], created_at__date__gte=week).exists():
             from .workflows import create_alert
             create_alert(person, *signal)
         # Send the automatic weekly check-in prompt on Mondays (or when force_prompt=True for demonstration).

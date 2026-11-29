@@ -1,6 +1,4 @@
-
-{% load static %}
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -10,103 +8,93 @@
 </head>
 <body class="preview-page">
     <header class="preview-header">
-        <a href="{% url 'dashboard' %}">← MindBridge workspace</a>
-        <span>Local test · no WhatsApp messages sent</span>
+        <a href="{% url 'dashboard' %}">← Back to MindBridge workspace</a>
+        <span>Local development simulator · Uses live hybrid NLP pipeline</span>
     </header>
 
     <main class="preview-layout">
         <div class="preview-info">
             <div class="eyebrow">PARTICIPANT EXPERIENCE</div>
-            <h1>WhatsApp test conversation</h1>
+            <h1>WhatsApp conversation simulator</h1>
 
             <p>
-                Participants use normal WhatsApp. This staff-only local
-                simulator runs the same message handler and saves fictional
-                test records to your local dashboard.
+                Participants interact with MindBridge over normal WhatsApp. This
+                local simulator executes the exact same onboarding, DistilBERT
+                sentiment, and hybrid risk detection pipeline for demonstration.
             </p>
 
             <div class="preview-notes">
-                <strong>Review the full journey</strong>
-
+                <strong>Walk through the journey</strong>
                 <p>
-                    Agree, choose a nickname, enter your date of birth
-                    (DD/MM/YYYY), submit a mood, write a note, then request a
-                    counsellor and choose an appointment time. Run
-                    prepare_test_data once to create counsellors and available
-                    appointment times.
+                    Give consent, choose a nickname, enter a date of birth
+                    (DD/MM/YYYY), submit a 1–5 mood rating, share a reflection,
+                    or request a counselling session.
                 </p>
 
-                <p id="test-status" role="status"></p>
+                <p id="test-status" role="status" style="font-weight:600;color:var(--accent);"></p>
 
-                <a id="profile-link" hidden class="button"
-                   target="_blank" rel="noopener">
-                    Open participant profile
-                </a>
-
-                <p>
-                    Responses use the configured support flow. Open the
-                    participant profile to review reply sources.
-                </p>
-
-                <button class="button" id="reset" type="button">
-                    Start a new conversation
-                </button>
-                <button class="button danger compact" id="clear-tests" type="button" style="margin-top: 10px; width: 100%;">
-                    Clear all test conversations
-                </button>
+                <div class="action-row" style="margin-top:12px;">
+                    <a id="profile-link" hidden class="button primary compact" target="_blank" rel="noopener">
+                        Open participant profile ↗
+                    </a>
+                    <button class="button compact" id="reset" type="button">
+                        Start new conversation
+                    </button>
+                    <button class="button danger compact" id="clear-tests" type="button">
+                        Clear test conversations
+                    </button>
+                </div>
             </div>
 
             <section class="nlp-panel" aria-live="polite">
-                <div class="eyebrow">MODEL TESTING</div>
-                <h2>Model Analysis</h2>
+                <div class="eyebrow">HYBRID NLP TELEMETRY</div>
+                <h2>DistilBERT Sentiment Analysis</h2>
 
-                <p id="nlp-status">Waiting for a test message.</p>
+                <p id="nlp-status">Waiting for a free-text message.</p>
 
                 <div class="nlp-result">
-                    <span>Sentiment</span>
+                    <span>Predicted class</span>
                     <strong id="nlp-label">Not available</strong>
                 </div>
 
                 <div class="nlp-result">
                     <span>Confidence</span>
-                    <strong id="nlp-confidence">—</strong>
+                    <div class="conf-wrap">
+                        <span class="conf-bar" id="nlp-conf-bar" hidden>
+                            <span class="conf-fill" id="nlp-conf-fill" style="width:0%;"></span>
+                        </span>
+                        <strong id="nlp-confidence">—</strong>
+                    </div>
                 </div>
 
                 <div class="nlp-result">
-                    <span>Model source</span>
+                    <span>Model checkpoint</span>
                     <strong id="nlp-source">—</strong>
                 </div>
 
                 <p id="nlp-risk-status" class="nlp-note">
                     Sentiment is excluded from risk decisions.
                 </p>
-
-                <p class="nlp-note">
-                    Sentiment is experimental. It is not a diagnosis or
-                    a validated mental-health risk score.
-                </p>
             </section>
         </div>
 
         <div class="phone">
             <div class="phone-top">
-                <span class="phone-avatar">✳</span>
+                <span class="phone-avatar" aria-hidden="true">MB</span>
                 <div>
                     <strong>MindBridge</strong>
-                    <small>participant simulator</small>
+                    <small id="phone-sub">Wellbeing support · Online</small>
                 </div>
             </div>
 
             <div id="messages" class="chat" aria-live="polite"></div>
 
-            <div id="choices" class="preview-choices"
-                 aria-label="Suggested replies"></div>
+            <div id="choices" class="preview-choices" aria-label="Suggested replies"></div>
 
             <form id="chat-form" class="chat-compose">
                 {% csrf_token %}
                 <label class="sr-only" for="chat-input">Message</label>
-                <input id="chat-input" autocomplete="off"
-                       placeholder="Write a message" maxlength="1000" required>
+                <input id="chat-input" autocomplete="off" placeholder="Write a message..." maxlength="1000" required>
                 <button type="submit" aria-label="Send message">➤</button>
             </form>
         </div>
@@ -118,10 +106,13 @@
         const input = document.getElementById('chat-input');
         const status = document.getElementById('test-status');
         const profile = document.getElementById('profile-link');
+        const phoneSub = document.getElementById('phone-sub');
 
         const nlpStatus = document.getElementById('nlp-status');
         const nlpLabel = document.getElementById('nlp-label');
         const nlpConfidence = document.getElementById('nlp-confidence');
+        const nlpConfBar = document.getElementById('nlp-conf-bar');
+        const nlpConfFill = document.getElementById('nlp-conf-fill');
         const nlpSource = document.getElementById('nlp-source');
         const nlpRiskStatus = document.getElementById('nlp-risk-status');
 
@@ -141,16 +132,17 @@
         }
 
         function add(message, side) {
+            if (!message) return null;
             const node = document.createElement('div');
             node.className = 'bubble ' + side;
             node.textContent = message;
             chat.appendChild(node);
             chat.scrollTop = chat.scrollHeight;
+            return node;
         }
 
         function options(items) {
             choices.replaceChildren();
-
             for (const [key, title] of (items || [])) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -162,9 +154,9 @@
 
         function updateNlp(result) {
             const data = result || {};
-
             nlpLabel.textContent = 'Not available';
             nlpConfidence.textContent = '—';
+            nlpConfBar.hidden = true;
             nlpSource.textContent = data.source || '—';
 
             if (!data.enabled) {
@@ -175,71 +167,65 @@
                 data.confidence === null ||
                 data.confidence === undefined
             ) {
-                nlpStatus.textContent =
-                    'No sentiment result for this message. The model may only run on free-text messages.';
+                nlpStatus.textContent = 'No sentiment result for this message (model runs on free-text notes).';
             } else {
-                nlpStatus.textContent =
-                    'Sentiment result for the latest processed message.';
-                nlpLabel.textContent = String(data.label);
+                nlpStatus.textContent = 'Sentiment prediction for the latest message.';
+                const lbl = String(data.label);
+                nlpLabel.textContent = lbl.charAt(0).toUpperCase() + lbl.slice(1);
 
                 const confidence = Number(data.confidence);
-
-                nlpConfidence.textContent = Number.isFinite(confidence)
-                    ? (confidence * 100).toFixed(1) + '%'
-                    : '—';
+                if (Number.isFinite(confidence)) {
+                    const pct = (confidence * 100).toFixed(1);
+                    nlpConfidence.textContent = pct + '%';
+                    nlpConfBar.hidden = false;
+                    nlpConfFill.style.width = pct + '%';
+                    nlpConfFill.className = 'conf-fill' + (lbl === 'negative' ? ' high' : (lbl === 'positive' ? ' low' : ''));
+                }
             }
 
             nlpRiskStatus.textContent = data.risk_enabled
-                ? 'Sentiment risk eligibility is enabled in configuration. This result alone does not establish risk.'
+                ? 'Hybrid risk integration enabled (0.85 negative threshold; requires corroboration unless Tier-1 crisis).'
                 : 'Sentiment is excluded from risk decisions.';
         }
 
         function getCsrfToken() {
             const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-            if (match) {
-                return decodeURIComponent(match[1]);
-            }
+            if (match) return decodeURIComponent(match[1]);
             const el = document.querySelector('[name=csrfmiddlewaretoken]');
             return el ? el.value : '';
         }
 
         async function send(body, reset = false, label = body, clear_all = false) {
             if (busy) return;
-
             busy = true;
             input.disabled = true;
-
-            choices.querySelectorAll('button').forEach(button => {
-                button.disabled = true;
-            });
+            choices.querySelectorAll('button').forEach(b => { b.disabled = true; });
 
             if (!reset) {
                 add(label, 'sent');
             }
 
+            phoneSub.textContent = 'typing…';
+            const typingNode = add('MindBridge is typing…', 'received typing');
+
             try {
                 const csrfToken = getCsrfToken();
-                const response = await fetch(
-                    '{% url "simulator_message" %}',
-                    {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRFToken': csrfToken
-                        },
-                        body: JSON.stringify({ body, reset, clear_all })
-                    }
-                );
+                const response = await fetch('{% url "simulator_message" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: JSON.stringify({ body, reset, clear_all })
+                });
+
+                if (typingNode) typingNode.remove();
 
                 if (!response.ok) {
                     if (response.status === 403) {
-                        throw new Error(
-                            'Session or CSRF token expired. Please refresh the page (press F5).'
-                        );
+                        throw new Error('Session or CSRF token expired. Please refresh the page (F5).');
                     }
-                    throw new Error(
-                        'Unable to send. Check that Django is running and you are signed in as staff.'
-                    );
+                    throw new Error('Unable to send. Check that Django is running and you are signed in.');
                 }
 
                 const data = await response.json();
@@ -253,7 +239,11 @@
                     chat.replaceChildren();
                 }
 
-                add(data.reply, 'received');
+                if (data.reply) {
+                    add(data.reply, 'received');
+                } else if (data.state === 'counsellor_chat') {
+                    add('Message sent to your assigned counsellor on the dashboard.', 'received typing');
+                }
                 options(data.buttons);
 
                 if (data.state === 'age_ineligible') {
@@ -262,24 +252,20 @@
                 } else if (data.state === 'age') {
                     input.placeholder = 'DD/MM/YYYY (e.g. 14/05/2006)';
                 } else {
-                    input.placeholder = 'Write a message';
+                    input.placeholder = 'Write a message...';
                 }
 
-                status.textContent =
-                    data.code + ' · ' + data.assigned_to;
-
+                status.textContent = data.code + ' · Counsellor: ' + data.assigned_to;
                 profile.href = data.profile_url;
                 profile.hidden = false;
                 input.value = '';
-
                 updateNlp(data.sentiment);
             } catch (error) {
+                if (typingNode) typingNode.remove();
                 add(error.message, 'received');
-
-                choices.querySelectorAll('button').forEach(button => {
-                    button.disabled = false;
-                });
+                choices.querySelectorAll('button').forEach(b => { b.disabled = false; });
             } finally {
+                phoneSub.textContent = 'Wellbeing support · Online';
                 busy = false;
                 if (!localStorage.getItem(AGE_LOCK_KEY)) {
                     input.disabled = false;
@@ -290,34 +276,22 @@
             }
         }
 
-        document.getElementById('chat-form').addEventListener(
-            'submit',
-            event => {
-                event.preventDefault();
-                const body = input.value.trim();
+        document.getElementById('chat-form').addEventListener('submit', event => {
+            event.preventDefault();
+            const body = input.value.trim();
+            if (body) send(body);
+        });
 
-                if (body) {
-                    send(body);
-                }
+        document.getElementById('reset').addEventListener('click', () => send('Hello', true));
+
+        document.getElementById('clear-tests').addEventListener('click', () => {
+            if (confirm('Delete all test chat participants from the database and start fresh?')) {
+                send('Hello', true, 'Hello', true);
             }
-        );
-
-        document.getElementById('reset').addEventListener(
-            'click',
-            () => send('Hello', true)
-        );
-
-        document.getElementById('clear-tests').addEventListener(
-            'click',
-            () => {
-                if (confirm('Delete all test chat participants from the database and start fresh?')) {
-                    send('Hello', true, 'Hello', true);
-                }
-            }
-        );
+        });
 
         add(
-            'Welcome to MindBridge. We can save your check-ins so a counsellor can review them. Is that okay?',
+            "Welcome to MindBridge! Karibu — I'm here to listen, check in on how you're doing, and connect you with a caring counsellor whenever you need one. To help us support you, is it okay if we save your check-ins for your counsellor?",
             'received'
         );
 
@@ -328,7 +302,7 @@
 
         if (localStorage.getItem(AGE_LOCK_KEY)) {
             applyAgeLockUI(true);
-            status.textContent = 'Age restriction active on this browser. Click "Clear all test conversations" to reset.';
+            status.textContent = 'Age restriction active on this browser. Click "Clear test conversations" to reset.';
         }
     </script>
 </body>

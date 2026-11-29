@@ -1,60 +1,72 @@
-{% extends 'care/base.html' %}{% block title %}Sessions{% endblock %}{% block crumb %}Sessions{% endblock %}{% block content %}
+{% extends 'care/base.html' %}
+{% block title %}Sessions{% endblock %}
+{% block crumb %}Sessions{% endblock %}
+{% block content %}
 <div class="page-heading">
-    <div>
-        <div class="eyebrow">CONVERSATIONS</div>
-        <h1>Sessions</h1>
-        <p>Manage upcoming and previous appointments. Completed sessions are cleared from the active schedule.</p>
+    <h1>Sessions</h1>
+    <div class="action-row">
+        <a class="button light" href="{% url 'availability' %}">My availability</a>
+        <a class="button primary" href="{% url 'participants' %}">Schedule session +</a>
     </div>
-    <a class="button primary" href="{% url 'participants' %}">Choose participant +</a>
 </div>
 
-<div style="display:flex;gap:10px;margin-bottom:16px;">
-    <a class="button compact {% if status_filter == 'scheduled' %}primary{% else %}light{% endif %}" href="{% url 'sessions' %}?status=scheduled">Upcoming / Scheduled</a>
-    <a class="button compact {% if status_filter == 'completed' %}primary{% else %}light{% endif %}" href="{% url 'sessions' %}?status=completed">Completed</a>
-    <a class="button compact {% if status_filter == 'all' %}primary{% else %}light{% endif %}" href="{% url 'sessions' %}?status=all">All Sessions</a>
+<div class="tabs">
+    <a class="{% if status_filter == 'scheduled' %}on{% endif %}" href="{% url 'sessions' %}?status=scheduled">Upcoming</a>
+    <a class="{% if status_filter == 'completed' %}on{% endif %}" href="{% url 'sessions' %}?status=completed">Completed</a>
+    <a class="{% if status_filter == 'all' %}on{% endif %}" href="{% url 'sessions' %}?status=all">All</a>
 </div>
 
-<section class="panel table-panel">
+<section class="panel">
     <div class="table-scroll">
         <table>
             <thead>
                 <tr>
                     <th>Participant</th>
-                    <th>Date & time</th>
+                    <th>Date &amp; time</th>
                     <th>Counsellor</th>
                     <th>Status</th>
-                    <th>Action</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for session in sessions %}
                 <tr>
-                    <td><a class="name-link" href="{% url 'participant_detail' session.participant_id %}">{{ session.participant.display_name }}</a></td>
-                    <td>{{ session.starts_at|date:'D, d M Y · H:i' }} EAT</td>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <span class="user-avatar" aria-hidden="true">{{ session.participant.display_name|first|upper }}</span>
+                            <div>
+                                <a class="name-link" href="{% url 'participant_detail' session.participant_id %}">{{ session.participant.display_name }}</a>
+                                <small class="block">{{ session.participant.code }}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td><strong>{{ session.starts_at|date:'D, d M Y · H:i' }} EAT</strong></td>
                     <td>{{ session.counsellor.get_full_name|default:session.counsellor.username }}</td>
-                    <td><span class="badge {% if session.status == 'completed' %}low{% elif session.status == 'scheduled' %}medium{% else %}high{% endif %}">{{ session.get_status_display }}</span></td>
+                    <td>
+                        <span class="badge {% if session.status == 'completed' %}low{% elif session.status == 'scheduled' %}medium{% else %}high{% endif %}">{{ session.get_status_display }}</span>
+                    </td>
                     <td>
                         {% if session.status == 'scheduled' %}
-                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <div class="action-row">
                             <a class="button compact primary" href="{% url 'participant_detail' session.participant_id %}#counsellor-chat">Open Chat</a>
-                            <form method="post" action="{% url 'send_session_reminder' session.pk %}" style="display:inline;">
+                            <form method="post" action="{% url 'send_session_reminder' session.pk %}" class="inline-form">
                                 {% csrf_token %}
-                                <button class="button compact light" type="submit">Send Reminder</button>
+                                <button class="button compact light" type="submit">Remind</button>
                             </form>
-                            <form method="post" action="{% url 'update_session' session.pk %}" style="display:inline-flex;gap:6px;">
+                            <form method="post" action="{% url 'update_session' session.pk %}" class="inline-form">
                                 {% csrf_token %}
-                                <button class="button compact" name="status" value="completed">Mark completed</button>
-                                <button class="button compact" name="status" value="cancelled">Cancel session</button>
+                                <button class="button compact" name="status" value="completed">Complete</button>
+                                <button class="button compact danger" name="status" value="cancelled">Cancel</button>
                             </form>
                         </div>
                         {% else %}
-                        <small style="color:var(--text-muted, #7d8985);">No action needed</small>
+                        <small class="muted">—</small>
                         {% endif %}
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="empty">No {{ status_filter }} sessions found.</td>
+                    <td colspan="5" class="empty">No {{ status_filter }} sessions.</td>
                 </tr>
                 {% endfor %}
             </tbody>

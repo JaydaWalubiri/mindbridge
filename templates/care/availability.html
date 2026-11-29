@@ -1,4 +1,332 @@
-{% extends 'care/base.html' %}{% block title %}{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}{% endblock %}{% block crumb %}{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}{% endblock %}{% block content %}
-<div class="page-heading"><div><div class="eyebrow">APPOINTMENT TIMES</div><h1>{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}</h1><p>Add 30-minute appointment times. Assigned participants can choose these in WhatsApp. All times are EAT.</p></div></div>
-<section class="panel"><div class="entry"><form method="post">{% csrf_token %}{{ form.as_p }}<button class="button primary" type="submit">Add available time</button></form></div></section>
-<section class="panel"><div class="panel-head"><h3>Upcoming appointment slots</h3></div>{% for slot in slots %}<div class="list-row"><div class="row-text"><strong>{{ slot.starts_at|date:'D, d M Y · H:i' }} EAT</strong><small>{{ slot.counsellor.get_full_name|default:slot.counsellor.username }} · {% if slot.session_id %}Booked{% elif slot.is_active %}Available{% else %}Removed{% endif %}</small></div>{% if slot.is_active and not slot.session_id %}<form method="post" action="{% url 'remove_availability' slot.pk %}">{% csrf_token %}<button class="button compact" type="submit">Remove</button></form>{% endif %}</div>{% empty %}<div class="empty">No appointment times added yet.</div>{% endfor %}</section>{% endblock %}
+{% extends 'care/base.html' %}
+{% block title %}{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}{% endblock %}
+{% block crumb %}{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <h1>{% if user.is_staff %}Counsellor availability{% else %}My availability{% endif %}</h1>
+    <span class="badge low">30-minute slots · East Africa Time (EAT)</span>
+</div>
+
+<div class="schedule-split">
+    <!-- Left Column: Interactive Monthly Calendar -->
+    <div class="cal-card">
+        <div class="cal-head">
+            <span class="cal-month-label" id="cal-month-label">Calendar</span>
+            <div class="cal-nav">
+                <button type="button" id="cal-prev" aria-label="Previous month">‹</button>
+                <button type="button" id="cal-today">Today</button>
+                <button type="button" id="cal-next" aria-label="Next month">›</button>
+            </div>
+        </div>
+        <div class="cal-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div class="cal-grid" id="cal-grid" role="grid" aria-label="Select date"></div>
+        <div class="cal-legend">
+            <span><i class="cal-dot"></i> Open slot</span>
+            <span><i class="cal-dot booked"></i> Booked session</span>
+        </div>
+    </div>
+
+    <!-- Right Column: Time Slot Picker & Form -->
+    <div class="slot-picker-card">
+        <form method="post" id="availability-form">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+
+            <div class="slot-picker-head">
+                <div>
+                    <div class="eyebrow">SELECT TIME WINDOW</div>
+                    <h3 id="selected-date-heading">Choose a date</h3>
+                </div>
+                {% if form.counsellor %}
+                <div style="min-width:200px;">
+                    <label for="{{ form.counsellor.id_for_label }}" style="display:block;font-size:11.5px;font-weight:600;color:var(--text-muted);margin-bottom:3px;">Counsellor</label>
+                    {{ form.counsellor }}
+                    {{ form.counsellor.errors }}
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="slot-group">
+                <div class="slot-group-title">Morning · 08:00 – 11:30</div>
+                <div class="slot-chips" id="morning-chips"></div>
+            </div>
+
+            <div class="slot-group">
+                <div class="slot-group-title">Afternoon · 12:00 – 17:30</div>
+                <div class="slot-chips" id="afternoon-chips"></div>
+            </div>
+
+            {{ form.starts_at.errors }}
+
+            <div class="slot-confirm-bar">
+                <div class="inline-form">
+                    <label for="id_starts_at_0" style="font-size:12px;font-weight:600;color:var(--text-secondary);">Date</label>
+                    {{ form.starts_at.0 }}
+                    <label for="id_starts_at_1" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-left:4px;">Time</label>
+                    {{ form.starts_at.1 }}
+                </div>
+                <button class="button primary" type="submit">Add available slot +</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Scheduled Slots List with Day / All Filter -->
+<section class="panel">
+    <div class="panel-head">
+        <h3>Published slots</h3>
+        <div class="badge-group">
+            <button type="button" class="button compact light" id="filter-all-slots">All upcoming ({{ slots|length }})</button>
+            <button type="button" class="button compact" id="filter-day-slots">Selected date only</button>
+        </div>
+    </div>
+
+    <div id="slots-list">
+        {% for slot in slots %}
+        <div class="list-row js-slot-row" data-date="{{ slot.starts_at|date:'Y-m-d' }}" data-counsellor="{{ slot.counsellor_id }}">
+            <div class="row-text">
+                <strong>{{ slot.starts_at|date:'D, d M Y · H:i' }} EAT</strong>
+                <small>{{ slot.counsellor.get_full_name|default:slot.counsellor.username }}</small>
+            </div>
+            <div class="action-row">
+                <span class="badge {% if slot.session_id %}medium{% elif slot.is_active %}low{% endif %}">
+                    {% if slot.session_id %}Booked{% elif slot.is_active %}Available{% else %}Removed{% endif %}
+                </span>
+                {% if slot.is_active and not slot.session_id %}
+                <form method="post" action="{% url 'remove_availability' slot.pk %}" class="inline-form">
+                    {% csrf_token %}
+                    <button class="button compact danger" type="submit">Remove</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="empty">No appointment times added yet.</div>
+        {% endfor %}
+    </div>
+    <div id="day-filter-empty" class="empty" hidden>No slots added for this date yet — pick a time chip above to add one.</div>
+</section>
+
+<script id="existing-slots-json" type="application/json">
+[
+{% for slot in slots %}
+    {"date": "{{ slot.starts_at|date:'Y-m-d' }}", "time": "{{ slot.starts_at|date:'H:i' }}", "booked": {% if slot.session_id %}true{% else %}false{% endif %}, "counsellor": "{{ slot.counsellor_id }}"}{% if not forloop.last %},{% endif %}
+{% endfor %}
+]
+</script>
+
+<script>
+(function() {
+    const existingSlots = JSON.parse(document.getElementById('existing-slots-json').textContent || '[]');
+    const dateInput = document.getElementById('id_starts_at_0');
+    const timeInput = document.getElementById('id_starts_at_1');
+    const counsellorSelect = document.getElementById('id_counsellor');
+    const calGrid = document.getElementById('cal-grid');
+    const calMonthLabel = document.getElementById('cal-month-label');
+    const dateHeading = document.getElementById('selected-date-heading');
+    const morningWrap = document.getElementById('morning-chips');
+    const afternoonWrap = document.getElementById('afternoon-chips');
+
+    const MORNING_TIMES = ['08:00','08:30','09:00','09:30','10:00','10:30','11:00','11:30'];
+    const AFTERNOON_TIMES = ['12:00','12:30','13:00','13:30','14:00','14:30','15:00','15:30','16:00','16:30','17:00','17:30'];
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function toYMD(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+
+    let selectedDateStr = (dateInput && dateInput.value) ? dateInput.value : toYMD(tomorrow);
+    if (dateInput && !dateInput.value) dateInput.value = selectedDateStr;
+    if (timeInput && !timeInput.value) timeInput.value = '09:00';
+
+    let parts = selectedDateStr.split('-').map(Number);
+    let viewYear = parts[0] || today.getFullYear();
+    let viewMonth = (parts[1] ? parts[1] - 1 : today.getMonth());
+    let filterMode = 'all';
+
+    function activeCounsellorSlots() {
+        if (!counsellorSelect || !counsellorSelect.value) return existingSlots;
+        return existingSlots.filter(s => String(s.counsellor) === String(counsellorSelect.value));
+    }
+
+    function formatHumanDate(ymd) {
+        const [y, m, d] = ymd.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+
+    function renderCalendar() {
+        const monthDate = new Date(viewYear, viewMonth, 1);
+        calMonthLabel.textContent = monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        calGrid.replaceChildren();
+
+        const slots = activeCounsellorSlots();
+        const firstDayMonIdx = (monthDate.getDay() + 6) % 7;
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+        for (let i = 0; i < firstDayMonIdx; i++) {
+            const blank = document.createElement('span');
+            blank.className = 'cal-day is-outside';
+            calGrid.appendChild(blank);
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const cellDate = new Date(viewYear, viewMonth, day);
+            const ymd = toYMD(cellDate);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cal-day';
+            if (cellDate < today) {
+                btn.classList.add('is-past');
+                btn.disabled = true;
+            }
+            if (ymd === toYMD(today)) btn.classList.add('is-today');
+            if (ymd === selectedDateStr) btn.classList.add('is-selected');
+
+            const num = document.createElement('span');
+            num.textContent = day;
+            btn.appendChild(num);
+
+            const daySlots = slots.filter(s => s.date === ymd);
+            if (daySlots.length) {
+                const dots = document.createElement('span');
+                dots.className = 'cal-dots';
+                const hasOpen = daySlots.some(s => !s.booked);
+                const hasBooked = daySlots.some(s => s.booked);
+                if (hasOpen) {
+                    const d1 = document.createElement('i');
+                    d1.className = 'cal-dot';
+                    dots.appendChild(d1);
+                }
+                if (hasBooked) {
+                    const d2 = document.createElement('i');
+                    d2.className = 'cal-dot booked';
+                    dots.appendChild(d2);
+                }
+                btn.appendChild(dots);
+            }
+
+            btn.addEventListener('click', () => {
+                selectedDateStr = ymd;
+                if (dateInput) dateInput.value = ymd;
+                renderCalendar();
+                renderChips();
+                applySlotFilter();
+            });
+            calGrid.appendChild(btn);
+        }
+    }
+
+    function buildChip(timeStr, dayMap) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slot-chip';
+        const existing = dayMap.get(timeStr);
+        const currentSelected = timeInput ? timeInput.value.slice(0, 5) : '';
+
+        if (existing && existing.booked) {
+            btn.classList.add('is-booked-slot');
+            btn.disabled = true;
+            btn.innerHTML = timeStr + '<small>Booked</small>';
+        } else if (existing) {
+            btn.classList.add('is-open-slot');
+            btn.innerHTML = timeStr + '<small>✓ Open</small>';
+            btn.title = 'Already added for this date';
+            btn.addEventListener('click', () => {
+                if (timeInput) timeInput.value = timeStr;
+                renderChips();
+            });
+        } else {
+            if (currentSelected === timeStr) btn.classList.add('is-selected');
+            btn.textContent = timeStr;
+            btn.addEventListener('click', () => {
+                if (timeInput) timeInput.value = timeStr;
+                renderChips();
+            });
+        }
+        return btn;
+    }
+
+    function renderChips() {
+        dateHeading.textContent = formatHumanDate(selectedDateStr);
+        const dayMap = new Map();
+        activeCounsellorSlots().filter(s => s.date === selectedDateStr).forEach(s => dayMap.set(s.time, s));
+
+        morningWrap.replaceChildren(...MORNING_TIMES.map(t => buildChip(t, dayMap)));
+        afternoonWrap.replaceChildren(...AFTERNOON_TIMES.map(t => buildChip(t, dayMap)));
+    }
+
+    function applySlotFilter() {
+        const rows = document.querySelectorAll('.js-slot-row');
+        const emptyDay = document.getElementById('day-filter-empty');
+        if (!rows.length) return;
+        let visible = 0;
+        rows.forEach(row => {
+            const show = (filterMode === 'all') || (row.dataset.date === selectedDateStr);
+            row.hidden = !show;
+            if (show) visible++;
+        });
+        if (emptyDay) emptyDay.hidden = !(filterMode === 'day' && visible === 0);
+    }
+
+    document.getElementById('cal-prev')?.addEventListener('click', () => {
+        viewMonth--;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        renderCalendar();
+    });
+    document.getElementById('cal-next')?.addEventListener('click', () => {
+        viewMonth++;
+        if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+        renderCalendar();
+    });
+    document.getElementById('cal-today')?.addEventListener('click', () => {
+        viewYear = today.getFullYear();
+        viewMonth = today.getMonth();
+        selectedDateStr = toYMD(today);
+        if (dateInput) dateInput.value = selectedDateStr;
+        renderCalendar();
+        renderChips();
+        applySlotFilter();
+    });
+
+    dateInput?.addEventListener('change', () => {
+        if (dateInput.value) {
+            selectedDateStr = dateInput.value;
+            const [y, m] = selectedDateStr.split('-').map(Number);
+            if (y && m) { viewYear = y; viewMonth = m - 1; }
+            renderCalendar();
+            renderChips();
+            applySlotFilter();
+        }
+    });
+    timeInput?.addEventListener('change', renderChips);
+    counsellorSelect?.addEventListener('change', () => {
+        renderCalendar();
+        renderChips();
+    });
+
+    const btnAll = document.getElementById('filter-all-slots');
+    const btnDay = document.getElementById('filter-day-slots');
+    btnAll?.addEventListener('click', () => {
+        filterMode = 'all';
+        btnAll.classList.add('light');
+        btnDay.classList.remove('light');
+        applySlotFilter();
+    });
+    btnDay?.addEventListener('click', () => {
+        filterMode = 'day';
+        btnDay.classList.add('light');
+        btnAll.classList.remove('light');
+        applySlotFilter();
+    });
+
+    renderCalendar();
+    renderChips();
+})();
+</script>
+{% endblock %}
