@@ -97,6 +97,18 @@ class WholeJourneyTests(TestCase):
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()["received"],0)
 
+    def test_counsellor_can_send_weekly_checkin_prompt_from_dashboard(self):
+        person=self.onboard()
+        self.client.force_login(self.user)
+        response=self.client.post(f"/participants/{person.pk}/message/",{"action":"send_weekly_checkin"})
+        self.assertEqual(response.status_code,302)
+        person.refresh_from_db()
+        self.assertEqual(person.flow_state,"mood")
+        entry=InboundMessage.objects.order_by("-pk").first()
+        self.assertEqual(entry.reply_source,"weekly_checkin_scheduler")
+        self.assertIn("weekly MindBridge check-in",entry.reply)
+        self.assertTrue(person.weekly_checkins.exists())
+
     def test_counsellor_name_visibility_direct_chat_and_reminder(self):
         person=self.onboard()
         self.post("Who is my counsellor")
