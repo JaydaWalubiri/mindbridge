@@ -310,7 +310,27 @@ def deliver_due(limit=50):
     return count
 
 
-def run_weekly_checkins(today=None):
+def queue_weekly_checkin_prompt(participant, key):
+    if participant.is_simulated or not participant.consented or not participant.wa_id:
+        return None
+    if settings.TURN_CHECKIN_TEMPLATE_NAME and settings.TURN_TEMPLATE_NAMESPACE:
+        return queue_template(participant, settings.TURN_CHECKIN_TEMPLATE_NAME, key)
+    if getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        name_part = f" {participant.display_name}" if participant.display_name else ""
+        msg = (
+            f"Sema{name_part}! It's time for your weekly MindBridge check-in. "
+            "How have you been feeling this week? Reply with a number from 1 to 5 — 1 ni very low, 5 ni poa kabisa."
+        )
+        participant.flow_state = "mood"
+        participant.save(update_fields=["flow_state"])
+        return OutboundMessage.objects.get_or_create(
+            dedupe_key=key,
+            defaults={"participant": participant, "payload": text_payload(participant.wa_id, msg)},
+        )[0]
+    return None
+
+
+def run_weekly_checkins(today=None, force_prompt=False):
     """Idempotent weekly cycle; called daily in the configured Nairobi timezone."""
     today = today or timezone.localdate()
     week = today - timedelta(days=today.weekday())
@@ -337,9 +357,10 @@ def run_weekly_checkins(today=None):
         if signal:
             from .workflows import create_alert
             create_alert(person, *signal)
-        # An approved template permits an outbound prompt outside the 24-hour service window.
-        if today == week and not person.moods.filter(recorded_at__date__gte=week).exists():
-            queue_template(person, settings.TURN_CHECKIN_TEMPLATE_NAME, f"weekly:{person.pk}:{week}")
+        # Send the automatic weekly check-in prompt on Mondays (or when force_prompt=True for demonstration).
+        if (today == week or force_prompt) and (force_prompt or not person.moods.filter(recorded_at__date__gte=week).exists()):
+            key = f"weekly:{person.pk}:{week}:forced:{timezone.now().strftime('%H%M%S')}" if force_prompt else f"weekly:{person.pk}:{week}"
+            queue_weekly_checkin_prompt(person, key)
     return created, missed
 
 
