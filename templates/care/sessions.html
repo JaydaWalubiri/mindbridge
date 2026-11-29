@@ -35,11 +35,18 @@
                     <td><span class="badge {% if session.status == 'completed' %}low{% elif session.status == 'scheduled' %}medium{% else %}high{% endif %}">{{ session.get_status_display }}</span></td>
                     <td>
                         {% if session.status == 'scheduled' %}
-                        <form method="post" action="{% url 'update_session' session.pk %}">
-                            {% csrf_token %}
-                            <button class="button compact" name="status" value="completed">Mark completed</button>
-                            <button class="button compact" name="status" value="cancelled">Cancel session</button>
-                        </form>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                            <a class="button compact primary" href="{% url 'participant_detail' session.participant_id %}#counsellor-chat">Open Chat</a>
+                            <form method="post" action="{% url 'send_session_reminder' session.pk %}" style="display:inline;">
+                                {% csrf_token %}
+                                <button class="button compact light" type="submit">Send Reminder</button>
+                            </form>
+                            <form method="post" action="{% url 'update_session' session.pk %}" style="display:inline-flex;gap:6px;">
+                                {% csrf_token %}
+                                <button class="button compact" name="status" value="completed">Mark completed</button>
+                                <button class="button compact" name="status" value="cancelled">Cancel session</button>
+                            </form>
+                        </div>
                         {% else %}
                         <small style="color:var(--text-muted, #7d8985);">No action needed</small>
                         {% endif %}

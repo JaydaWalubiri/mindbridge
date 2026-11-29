@@ -82,6 +82,12 @@ def overlapping(user, starts_at, exclude_session=None):
     return query.exists()
 
 
+def counsellor_display_name(person):
+    if not person.counsellor_id:
+        return ""
+    return (person.counsellor.get_full_name() or person.counsellor.username).strip()
+
+
 def slot_prompt(person):
     assign_counsellor(person)
     if not SessionRequest.objects.filter(participant=person, status="pending").exists():
@@ -89,11 +95,13 @@ def slot_prompt(person):
     slots = available_slots(person)
     person.booking_choices = [s.pk for s in slots]
     person.flow_state = "booking" if slots else "menu"
+    c_name = counsellor_display_name(person)
+    who = f" with Counsellor {c_name}" if c_name else ""
     if not slots:
-        return ("Tumepokea request yako. No appointment times are available yet. "
+        return (f"Tumepokea request yako{who}. No appointment times are available yet. "
                 "Your request is waiting for staff to arrange a time; you can keep checking in.")
     lines = [f"{n}. {timezone.localtime(s.starts_at):%a %d %b, %H:%M} EAT" for n,s in enumerate(slots,1)]
-    return "Hizi ndio available times (30 minutes):\n" + "\n".join(lines) + "\nReply na nambari, or choose Check in."
+    return f"Hizi ndio available times{who} (30 minutes):\n" + "\n".join(lines) + "\nReply na nambari, or choose Check in."
 
 
 def book_appointment(person, user, starts_at, slot_id=None):
@@ -139,7 +147,10 @@ def select_booking(person, command):
         return "That time is no longer available. " + slot_prompt(person)
     person.flow_state = "menu"
     person.booking_choices = []
-    return f"Session yako is confirmed for {timezone.localtime(session.starts_at):%a %d %b at %H:%M} EAT. Reply here to request a change."
+    c_name = counsellor_display_name(person)
+    who = f" with Counsellor {c_name}" if c_name else ""
+    follow = f" Counsellor {c_name} will reach out to you right here on WhatsApp for your session." if c_name else ""
+    return f"Session yako{who} is confirmed for {timezone.localtime(session.starts_at):%a %d %b at %H:%M} EAT.{follow} Reply here to request a change."
 
 
 def run_escalations():

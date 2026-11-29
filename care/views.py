@@ -156,17 +156,142 @@ def book_session(request, pk):
     person = get_object_or_404(assigned(request.user), pk=pk)
     form = SessionForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        from .workflows import book_appointment
+        from .workflows import book_appointment, counsellor_display_name
         user = request.user
         try:
             session, queued = book_appointment(person, user, form.cleaned_data["starts_at"])
         except ValueError as error:
             form.add_error("starts_at", str(error))
         else:
-            messages.success(request, "Session scheduled. Confirmation queued for WhatsApp." if queued else
-                             "Session scheduled. Confirm manually if this is a live participant; WhatsApp confirmation is not configured.")
+            when = timezone.localtime(session.starts_at).strftime("%a %d %b %Y at %H:%M")
+            c_name = counsellor_display_name(person) or (user.get_full_name() or user.username).strip()
+            confirm_text = (
+                f"Your MindBridge counselling session with Counsellor {c_name} has been scheduled for {when} EAT. "
+                "Counsellor " + c_name + " will reach out to you here on WhatsApp when your session starts, or you can reply here if you need to change it."
+            )
+            sent_live = False
+            if person.wa_id and not person.is_simulated and getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+                provider_id = send_green_api_message(person.wa_id, confirm_text)
+                if provider_id:
+                    sent_live = True
+                    if queued:
+                        queued.status = "sent"
+                        queued.sent_at = timezone.now()
+                        queued.provider_message_id = str(provider_id)
+                        queued.save(update_fields=["status", "sent_at", "provider_message_id"])
+            InboundMessage.objects.create(
+                external_id=f"session-confirm:{session.pk}:{uuid.uuid4().hex[:8]}",
+                participant=person,
+                body="[Session Scheduled by Counsellor]",
+                reply=confirm_text,
+                reply_source=f"counsellor:{user.username}",
+                delivered=bool(sent_live or person.is_simulated),
+            )
+            messages.success(
+                request,
+                "Session scheduled and confirmation sent to participant's WhatsApp." if (sent_live or queued)
+                else "Session scheduled and logged to participant's conversation timeline."
+            )
             return redirect("sessions")
     return render(request, "care/book_session.html", {"person": person, "form": form, "active": "sessions"})
+
+
+@login_required
+@require_POST
+@counsellor_only
+def send_counsellor_message(request, pk):
+    person = get_object_or_404(assigned(request.user), pk=pk)
+    c_name = (request.user.get_full_name() or request.user.username).strip()
+    action = request.POST.get("action", "send")
+
+    if action == "end_chat":
+        person.flow_state = "menu"
+        person.save(update_fields=["flow_state"])
+        closing_text = (
+            f"[Counsellor {c_name}]: Thank you for chatting with me today. "
+            "I've handed the chat back to the MindBridge assistant so you can continue your check-ins anytime."
+        )
+        sent_live = False
+        if person.wa_id and not person.is_simulated and getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+            provider_id = send_green_api_message(person.wa_id, closing_text)
+            sent_live = bool(provider_id)
+        InboundMessage.objects.create(
+            external_id=f"counsellor-end:{uuid.uuid4().hex[:12]}",
+            participant=person,
+            body="[Counsellor Ended Live Session Chat]",
+            reply=closing_text,
+            reply_source=f"counsellor:{request.user.username}",
+            delivered=bool(sent_live or person.is_simulated),
+        )
+        messages.success(request, "Live counsellor chat ended. The automated MindBridge check-in assistant is active again.")
+        return redirect("participant_detail", pk=pk)
+
+    raw_msg = request.POST.get("message", "").strip()[:2000]
+    if not raw_msg:
+        messages.error(request, "Please write a message before sending.")
+        return redirect("participant_detail", pk=pk)
+
+    formatted = f"[Counsellor {c_name}]: {raw_msg}"
+    person.flow_state = "counsellor_chat"
+    person.save(update_fields=["flow_state"])
+
+    sent_live = False
+    if person.wa_id and not person.is_simulated and getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        provider_id = send_green_api_message(person.wa_id, formatted)
+        sent_live = bool(provider_id)
+
+    waiting_msg = person.inbound_messages.filter(reply_source="awaiting_counsellor", reply="").order_by("-received_at").first()
+    if waiting_msg:
+        waiting_msg.reply = formatted
+        waiting_msg.reply_source = f"counsellor:{request.user.username}"
+        waiting_msg.delivered = bool(sent_live or person.is_simulated)
+        waiting_msg.save(update_fields=["reply", "reply_source", "delivered"])
+    else:
+        InboundMessage.objects.create(
+            external_id=f"counsellor-msg:{uuid.uuid4().hex[:12]}",
+            participant=person,
+            body="[Counsellor Message from Dashboard]",
+            reply=formatted,
+            reply_source=f"counsellor:{request.user.username}",
+            delivered=bool(sent_live or person.is_simulated),
+        )
+
+    if sent_live:
+        messages.success(request, f"Message delivered to {person.display_name}'s WhatsApp. Live counsellor chat mode is active.")
+    else:
+        messages.success(request, f"Message recorded in {person.display_name}'s chat thread. Live counsellor chat mode is active.")
+    return redirect("participant_detail", pk=pk)
+
+
+@login_required
+@require_POST
+@counsellor_only
+def send_session_reminder(request, pk):
+    session = get_object_or_404(Session, pk=pk, participant__in=assigned(request.user))
+    person = session.participant
+    c_name = (session.counsellor.get_full_name() or session.counsellor.username).strip()
+    when = timezone.localtime(session.starts_at).strftime("%a %d %b %Y at %H:%M")
+    reminder_text = (
+        f"Reminder: Your MindBridge counselling session with Counsellor {c_name} is scheduled for {when} EAT. "
+        f"Counsellor {c_name} will message you right here on WhatsApp when it starts. Reply here if you are ready or need to reschedule."
+    )
+    sent_live = False
+    if person.wa_id and not person.is_simulated and getattr(settings, "GREEN_API_INSTANCE_ID", "") and getattr(settings, "GREEN_API_TOKEN_INSTANCE", ""):
+        provider_id = send_green_api_message(person.wa_id, reminder_text)
+        sent_live = bool(provider_id)
+    InboundMessage.objects.create(
+        external_id=f"session-remind:{session.pk}:{uuid.uuid4().hex[:8]}",
+        participant=person,
+        body="[Session Reminder Sent by Counsellor]",
+        reply=reminder_text,
+        reply_source=f"counsellor:{request.user.username}",
+        delivered=bool(sent_live or person.is_simulated),
+    )
+    if sent_live:
+        messages.success(request, f"WhatsApp reminder sent to {person.display_name}.")
+    else:
+        messages.success(request, f"Session reminder logged to {person.display_name}'s conversation thread.")
+    return redirect("sessions")
 
 
 @staff_member_required
@@ -436,6 +561,9 @@ def update_session(request, pk):
             if session.status == "scheduled":
                 session.status = status
                 session.save(update_fields=["status"])
+                if session.participant.flow_state == "counsellor_chat":
+                    session.participant.flow_state = "menu"
+                    session.participant.save(update_fields=["flow_state"])
                 AvailabilitySlot.objects.filter(session=session).update(session=None, is_active=False)
                 # An existing confirmation must not be delivered after a cancellation.
                 OutboundMessage.objects.filter(dedupe_key__in=[f"session:{pk}", f"staff-session:{pk}"],

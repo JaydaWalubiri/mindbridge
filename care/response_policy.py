@@ -64,14 +64,14 @@ SCRIPTED = {
         "Sheng": "Siwezi kufanya diagnosis kwa chat. Health professional mwenye sifa anaweza kuassess unachopitia. Unaweza explain ilianza lini na vile inaaffect maisha yako ya kila siku; ni nini imekuwa ngumu zaidi?",
     },
     "fallback": {
-        "English": "Thank you for telling me. I do not want to guess about your situation. What would you most like support with right now? You can also ask for a counsellor.",
-        "Kiswahili": "Asante kwa kuniambia. Sitaki kubuni maelezo kuhusu hali yako. Ungependa kusaidiwa kuhusu nini sasa? Unaweza pia kuomba kuzungumza na mshauri.",
-        "Sheng": "Asante kwa kuniambia. Sitaki kuguess story yako. Unataka support kwa nini saa hii? Unaweza pia kuomba counsellor.",
+        "English": "Thank you for opening up to me — I'm really glad you reached out. I am here to listen and assist where I can; could you tell me a little more about what has been weighing on you most right now?",
+        "Kiswahili": "Asante sana kwa kunielezea unavyohisi — niko hapa kukusikiliza na kukusaidia pale ninapoweza. Je, ungependa kunieleza zaidi kuhusu jambo linalokusumbua sana wakati huu?",
+        "Sheng": "Asante kwa kuniambia venye unafeel — niko hapa kukuskiza na kukushika mkono pale naweza. Ungependa kuniambia zaidi kuhusu kitu inakustress sana saa hii?",
     },
     "positive": {
-        "English": "I am glad you are feeling good. Thank you for sharing that moment. What would you like to remember about today?",
-        "Kiswahili": "Nimefurahi kusikia habari hizo njema. Asante kwa kushiriki muda huo. Ni nini ungependa kukumbuka kuhusu siku ya leo?",
-        "Sheng": "Nimefurahi uko poa. Asante kwa kushare hiyo moment. Ni nini unataka kukumbuka kuhusu leo?",
+        "English": "I'm really glad to hear you're feeling good today! What's been going well that you'd like to hold onto?",
+        "Kiswahili": "Nimefurahi sana kusikia uko vizuri leo! Ni jambo gani zuri limetokea ambalo ungependa kulikumbuka?",
+        "Sheng": "Nimefurahi sana kusikia uko poa leo! Ni kitu gani fiti imehappen ungependa kukumbuka?",
     },
 }
 
